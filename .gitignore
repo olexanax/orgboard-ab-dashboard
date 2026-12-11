@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env*
+.vercel/
+.omc/
+BRIEF.md
+private/
+CLAUDE.local.md

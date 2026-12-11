@@ -27,16 +27,22 @@ interface MarketChipsProps {
   markets: string[]
   selected: ReadonlySet<string>
   onToggle: (market: string) => void
-  onSelectAll: () => void
+  onToggleAll: () => void
 }
 
-export function MarketChips({ markets, selected, onToggle, onSelectAll }: MarketChipsProps) {
+export function MarketChips({ markets, selected, onToggle, onToggleAll }: MarketChipsProps) {
   const allSelected = markets.length > 0 && markets.every((m) => selected.has(m))
   return (
     <div className="chips" role="group" aria-label="Markets">
-      <button type="button" className="chips__chip" aria-pressed={allSelected} onClick={onSelectAll}>
+      <button
+        type="button"
+        className="chips__chip chips__chip--all"
+        aria-pressed={allSelected}
+        onClick={onToggleAll}
+      >
         All
       </button>
+      <span className="chips__divider" aria-hidden="true" />
       {markets.map((market) => (
         <button
           key={market}

@@ -2,13 +2,15 @@ import { useState } from 'react'
 import { listMarkets, listTests } from '../lib/calc.ts'
 import type { DataRow } from '../lib/types.ts'
 import { MarketChips, TestTabs } from './Filters.tsx'
+import { ConclusionBanner } from './ConclusionBanner.tsx'
 import { MetricTable } from './MetricTable.tsx'
 
 interface DashboardProps {
   rows: DataRow[]
+  isSample?: boolean
 }
 
-export function Dashboard({ rows }: DashboardProps) {
+export function Dashboard({ rows, isSample = true }: DashboardProps) {
   const tests = listTests(rows)
   const [selectedTest, setSelectedTest] = useState<string | null>(null)
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set())
@@ -18,11 +20,15 @@ export function Dashboard({ rows }: DashboardProps) {
 
   const markets = listMarkets(rows, test)
   const selected = new Set(markets.filter((m) => !deselected.has(m)))
-  const isExample = rows.some((r) => r.dataset_label.startsWith('EXAMPLE'))
+  const isExample = isSample && rows.some((r) => r.dataset_label.startsWith('EXAMPLE'))
 
   function selectTest(next: string) {
     setSelectedTest(next)
     setDeselected(new Set())
+  }
+
+  function toggleAll() {
+    setDeselected(selected.size === markets.length ? new Set(markets) : new Set())
   }
 
   function toggleMarket(market: string) {
@@ -36,18 +42,30 @@ export function Dashboard({ rows }: DashboardProps) {
 
   return (
     <section className="dashboard">
-      {isExample && <p className="badge">EXAMPLE DATA</p>}
+      {isExample && (
+        <a
+          className="badge badge--link"
+          href="https://drive.google.com/file/d/1UdHrMXWLSRPs6YE9f7pdg8ISymGvMR9u/view"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          EXAMPLE DATA
+        </a>
+      )}
       <TestTabs tests={tests} selected={test} onSelect={selectTest} />
       <MarketChips
         markets={markets}
         selected={selected}
         onToggle={toggleMarket}
-        onSelectAll={() => setDeselected(new Set())}
+        onToggleAll={toggleAll}
       />
       {selected.size === 0 ? (
         <p className="empty-selection">Select at least one market.</p>
       ) : (
-        <MetricTable rows={rows} test={test} markets={selected} />
+        <>
+          <ConclusionBanner rows={rows} test={test} markets={selected} />
+          <MetricTable rows={rows} test={test} markets={selected} />
+        </>
       )}
       <p className="note">
         Upsell, subscription and first-rebill refund rates are weighted by purchases. This is an

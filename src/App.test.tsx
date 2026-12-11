@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 
@@ -50,5 +51,262 @@ describe('App', () => {
     expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
     expect(screen.queryByText('Loading data...')).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  // File.text() is replaced by a deferred promise so the "Reading file..." state can be held.
+  function deferredFile(name: string, content: string) {
+    let resolve!: (text: string) => void
+    const pending = new Promise<string>((r) => {
+      resolve = r
+    })
+    const file = new File([content], name, { type: 'text/csv' })
+    Object.defineProperty(file, 'text', { value: () => pending })
+    return { file, resolve: () => resolve(content) }
+  }
+
+  const HEADER =
+    'dataset_label,test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format'
+  const UPLOAD_CSV = [
+    HEADER,
+    'EXAMPLE,T9,Test nine,Control,US,2026-02-01,2026-02-28,bounce_rate,0.4,rate',
+    'EXAMPLE,T9,Test nine,Variant A,US,2026-02-01,2026-02-28,bounce_rate,0.5,rate',
+  ].join('\n')
+
+  it('uploads via the button, rejects an invalid file, returns to the sample', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    // The second fetch (after Remove) is held so the "Loading data..." state can be observed.
+    let finishReload!: () => void
+    const reload = new Promise<void>((r) => {
+      finishReload = r
+    })
+    const response = { ok: true, status: 200, text: () => Promise.resolve(CSV) }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(response).mockImplementationOnce(() => reload.then(() => response)),
+    )
+    render(<App />)
+
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'EXAMPLE DATA' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    const upload = deferredFile('<b>x</b>.csv', UPLOAD_CSV)
+    await user.upload(screen.getByLabelText('Upload CSV'), upload.file)
+
+    expect(screen.getByText('Reading file...')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'T1' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    upload.resolve()
+    expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'T1' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Reading file...')).not.toBeInTheDocument()
+    expect(screen.getByRole('rowheader', { name: 'bounce_rate' })).toHaveTextContent('bounce_rate')
+    expect(screen.getByText('<b>x</b>.csv')).toBeInTheDocument()
+    expect(document.querySelector('b')).toBeNull()
+    expect(screen.queryByText('EXAMPLE DATA')).not.toBeInTheDocument()
+    const remove = screen.getByRole('button', {
+      name: 'Remove uploaded file and return to sample data',
+    })
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
+
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File(['hello'], 'data.txt', { type: 'text/plain' }),
+    )
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent('Please choose a .csv file.')
+    expect(screen.getByRole('tab', { name: 'T9' })).toBeInTheDocument()
+    expect(screen.getByText('<b>x</b>.csv')).toBeInTheDocument()
+
+    await user.click(remove)
+    expect(screen.getByText('Loading data...')).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    finishReload()
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'EXAMPLE DATA' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText('<b>x</b>.csv')).not.toBeInTheDocument()
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2)
+  })
+
+  it('drop zone: drag-over text, two files rejected, valid drop after failed sample load', async () => {
+    stubFetch({ ok: false, status: 404 })
+    render(<App />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the data file (404).')
+    const zone = screen.getByText('Upload CSV').closest('.drop-zone')
+    if (!(zone instanceof HTMLElement)) throw new Error('drop zone not found')
+
+    fireEvent.dragEnter(zone)
+    expect(screen.getByText('Drop to upload')).toBeInTheDocument()
+    // fireEvent returns false when the handler called preventDefault (otherwise the browser would open the file).
+    expect(fireEvent.dragOver(zone)).toBe(false)
+    fireEvent.dragLeave(zone)
+    expect(screen.queryByText('Drop to upload')).not.toBeInTheDocument()
+
+    const csv = (name: string) => new File([UPLOAD_CSV], name, { type: 'text/csv' })
+    fireEvent.drop(zone, { dataTransfer: { files: [csv('a.csv'), csv('b.csv')] } })
+    await vi.waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('Please drop a single CSV file.'),
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+
+    expect(fireEvent.drop(zone, { dataTransfer: { files: [csv('good.csv')] } })).toBe(false)
+    expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps an upload when a slower sample load finishes afterwards', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    let finishFetch!: () => void
+    const gate = new Promise<void>((r) => {
+      finishFetch = r
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => gate.then(() => ({ ok: true, status: 200, text: () => Promise.resolve(CSV) }))),
+    )
+    render(<App />)
+
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File([UPLOAD_CSV], 'up.csv', { type: 'text/csv' }),
+    )
+    expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
+
+    finishFetch()
+    await gate
+    await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.getByRole('tab', { name: 'T9' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'T1' })).not.toBeInTheDocument()
+    expect(screen.getByText('up.csv')).toBeInTheDocument()
+  })
+
+  const sessionsCsv = (...rows: [string, string, string][]) =>
+    [
+      HEADER,
+      ...rows.flatMap(([test, market, value]) => [
+        `EXAMPLE,${test},Name ${test},Control,${market},2026-01-01,2026-01-31,sessions,${value},integer`,
+        `EXAMPLE,${test},Name ${test},Variant A,${market},2026-01-01,2026-01-31,sessions,${value},integer`,
+      ]),
+    ].join('\n')
+
+  it('after an upload, selects the first test with every market selected again', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    const sample = sessionsCsv(['T1', 'US', '100'], ['T1', 'GB', '100'], ['T2', 'US', '100'])
+    stubFetch({ ok: true, status: 200, text: sample })
+    render(<App />)
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'T2' }))
+    await user.click(screen.getByRole('button', { name: 'US' }))
+    expect(screen.getByRole('tab', { name: 'T2' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('button', { name: 'US' })).toHaveAttribute('aria-pressed', 'false')
+
+    const upload = sessionsCsv(['T1', 'US', '200'], ['T2', 'US', '200'])
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File([upload], 'again.csv', { type: 'text/csv' }),
+    )
+    expect(await screen.findByText('again.csv')).toBeInTheDocument()
+
+    expect(screen.getByRole('tab', { name: 'T1' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'T2' })).toHaveAttribute('aria-selected', 'false')
+    expect(screen.getByRole('button', { name: 'US' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(screen.queryByText('Select at least one market.')).not.toBeInTheDocument()
+  })
+
+  // fetch is held open so the sample load stays pending while uploads are tried.
+  function deferredFetch() {
+    let finish!: () => void
+    const gate = new Promise<void>((r) => {
+      finish = r
+    })
+    const respond = () =>
+      gate.then(() => ({ ok: true, status: 200, text: () => Promise.resolve(CSV) }))
+    return { finish, respond }
+  }
+
+  it('an invalid upload during the first load keeps Loading data... and the sample still arrives', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    const held = deferredFetch()
+    vi.stubGlobal('fetch', vi.fn(held.respond))
+    render(<App />)
+
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File(['hello'], 'data.txt', { type: 'text/plain' }),
+    )
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent('Please choose a .csv file.')
+    expect(screen.getByText('Loading data...')).toBeInTheDocument()
+
+    held.finish()
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+    expect(screen.queryByText('Loading data...')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('alert')).toHaveTextContent('Please choose a .csv file.')
+  })
+
+  it('an invalid upload right after Remove keeps Loading data... and the new sample still arrives', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    const held = deferredFetch()
+    const first = { ok: true, status: 200, text: () => Promise.resolve(CSV) }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(first).mockImplementationOnce(held.respond),
+    )
+    render(<App />)
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File([UPLOAD_CSV], 'up.csv', { type: 'text/csv' }),
+    )
+    expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Remove uploaded file and return to sample data' }),
+    )
+    expect(screen.getByText('Loading data...')).toBeInTheDocument()
+
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File(['hello'], 'data.txt', { type: 'text/plain' }),
+    )
+    expect(await screen.findAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('alert')).toHaveTextContent('Please choose a .csv file.')
+    expect(screen.getByText('Loading data...')).toBeInTheDocument()
+
+    held.finish()
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+    expect(screen.queryByText('Loading data...')).not.toBeInTheDocument()
+  })
+
+  it('keeps the newer upload when an older read finishes afterwards', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    stubFetch({ ok: true, status: 200, text: CSV })
+    render(<App />)
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+
+    const older = deferredFile('old.csv', UPLOAD_CSV.replaceAll('T9', 'T8'))
+    await user.upload(screen.getByLabelText('Upload CSV'), older.file)
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File([UPLOAD_CSV], 'new.csv', { type: 'text/csv' }),
+    )
+    expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
+
+    older.resolve()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.getByRole('tab', { name: 'T9' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'T8' })).not.toBeInTheDocument()
+    expect(screen.getByText('new.csv')).toBeInTheDocument()
   })
 })

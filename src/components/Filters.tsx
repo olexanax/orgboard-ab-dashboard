@@ -1,0 +1,53 @@
+interface TestTabsProps {
+  tests: string[]
+  selected: string
+  onSelect: (test: string) => void
+}
+
+export function TestTabs({ tests, selected, onSelect }: TestTabsProps) {
+  return (
+    <div className="tabs" role="tablist" aria-label="Tests">
+      {tests.map((test) => (
+        <button
+          key={test}
+          type="button"
+          role="tab"
+          className="tabs__tab"
+          aria-selected={test === selected}
+          onClick={() => onSelect(test)}
+        >
+          {test}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+interface MarketChipsProps {
+  markets: string[]
+  selected: ReadonlySet<string>
+  onToggle: (market: string) => void
+  onSelectAll: () => void
+}
+
+export function MarketChips({ markets, selected, onToggle, onSelectAll }: MarketChipsProps) {
+  const allSelected = markets.length > 0 && markets.every((m) => selected.has(m))
+  return (
+    <div className="chips" role="group" aria-label="Markets">
+      <button type="button" className="chips__chip" aria-pressed={allSelected} onClick={onSelectAll}>
+        All
+      </button>
+      {markets.map((market) => (
+        <button
+          key={market}
+          type="button"
+          className="chips__chip"
+          aria-pressed={selected.has(market)}
+          onClick={() => onToggle(market)}
+        >
+          {market}
+        </button>
+      ))}
+    </div>
+  )
+}

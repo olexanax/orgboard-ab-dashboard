@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dashboard } from './components/Dashboard.tsx'
+import { Tip } from './components/Tip.tsx'
 import { UploadControl } from './components/UploadControl.tsx'
 import { loadData } from './lib/load.ts'
 import { readUpload } from './lib/upload.ts'
@@ -70,6 +71,13 @@ function App() {
     startSampleLoad()
   }
 
+  const sampleHint =
+    fileName !== null || rows === null
+      ? null
+      : rows.some((r) => r.dataset_label.startsWith('EXAMPLE'))
+        ? 'example'
+        : 'bundled'
+
   return (
     <main className="app">
       <header className="app-header">
@@ -80,17 +88,39 @@ function App() {
           {fileName !== null && (
             <span className="file-chip" title={fileName}>
               <span className="file-chip__name">{fileName}</span>
-              <button
-                type="button"
-                className="file-chip__close"
-                aria-label="Remove uploaded file and return to sample data"
-                onClick={handleRemove}
-              >
-                <span aria-hidden="true">×</span>
-              </button>
+              <Tip text="Remove the uploaded file and go back to the example data.">
+                <button
+                  type="button"
+                  className="file-chip__close"
+                  aria-label="Remove uploaded file and return to sample data"
+                  onClick={handleRemove}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </Tip>
             </span>
           )}
         </div>
+        {sampleHint !== null && (
+          <p className="sample-hint">
+            Until you upload your own file, the dashboard shows{' '}
+            {sampleHint === 'example' ? (
+              <Tip text="Open the source file in a new tab.">
+                <a
+                  className="sample-hint__link"
+                  href="https://drive.google.com/file/d/1UdHrMXWLSRPs6YE9f7pdg8ISymGvMR9u/view"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  example data
+                </a>
+              </Tip>
+            ) : (
+              'the bundled sample data'
+            )}
+            .
+          </p>
+        )}
       </header>
       {message !== null && (
         <p role="alert" className="alert">
@@ -102,9 +132,7 @@ function App() {
       ) : sampleLoading ? (
         <p className="status">Loading data...</p>
       ) : null}
-      {rows !== null && (
-        <Dashboard key={version} rows={rows} isSample={fileName === null} />
-      )}
+      {rows !== null && <Dashboard key={version} rows={rows} />}
     </main>
   )
 }

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
@@ -87,7 +87,7 @@ describe('App', () => {
     render(<App />)
 
     expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'EXAMPLE DATA' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'example data' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
     const upload = deferredFile('<b>x</b>.csv', UPLOAD_CSV)
@@ -104,7 +104,8 @@ describe('App', () => {
     expect(screen.getByRole('rowheader', { name: 'bounce_rate' })).toHaveTextContent('bounce_rate')
     expect(screen.getByText('<b>x</b>.csv')).toBeInTheDocument()
     expect(document.querySelector('b')).toBeNull()
-    expect(screen.queryByText('EXAMPLE DATA')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Until you upload your own file/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'example data' })).not.toBeInTheDocument()
     const remove = screen.getByRole('button', {
       name: 'Remove uploaded file and return to sample data',
     })
@@ -123,12 +124,84 @@ describe('App', () => {
     await user.click(remove)
     expect(screen.getByText('Loading data...')).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Until you upload your own file/)).not.toBeInTheDocument()
     finishReload()
     expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'EXAMPLE DATA' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'example data' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText('<b>x</b>.csv')).not.toBeInTheDocument()
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2)
+  })
+
+  describe('sample data hint', () => {
+    const HINT_EXAMPLE = 'Until you upload your own file, the dashboard shows example data.'
+    const HINT_BUNDLED =
+      'Until you upload your own file, the dashboard shows the bundled sample data.'
+    const hint = () => document.querySelector('p.sample-hint')
+
+    it('links the words example data to the source file for EXAMPLE samples', async () => {
+      stubFetch({ ok: true, status: 200, text: CSV })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+
+      expect(hint()).toHaveTextContent(HINT_EXAMPLE)
+      expect(hint()?.textContent).toBe(HINT_EXAMPLE)
+      const link = screen.getByRole('link', { name: 'example data' })
+      expect(hint()).toContainElement(link)
+      expect(link).toHaveAttribute(
+        'href',
+        'https://drive.google.com/file/d/1UdHrMXWLSRPs6YE9f7pdg8ISymGvMR9u/view',
+      )
+      expect(link).toHaveAttribute('target', '_blank')
+      expect((link.getAttribute('rel') ?? '').split(/\s+/)).toEqual(
+        expect.arrayContaining(['noopener', 'noreferrer']),
+      )
+      expect(link).not.toHaveAttribute('tabindex')
+      expect(screen.queryByText('EXAMPLE DATA')).not.toBeInTheDocument()
+
+      act(() => link.focus())
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Open the source file in a new tab.',
+      )
+    })
+
+    it('shows the bundled wording without a link when the sample is not labelled EXAMPLE', async () => {
+      stubFetch({ ok: true, status: 200, text: CSV.replaceAll('EXAMPLE', 'REAL') })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+
+      expect(hint()?.textContent).toBe(HINT_BUNDLED)
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    it('is hidden while the sample loads and while a file is uploaded', async () => {
+      const user = userEvent.setup({ applyAccept: false })
+      let finish!: () => void
+      const loaded = new Promise<void>((r) => {
+        finish = r
+      })
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          loaded.then(() => ({ ok: true, status: 200, text: () => Promise.resolve(CSV) })),
+        ),
+      )
+      render(<App />)
+      expect(screen.getByText('Loading data...')).toBeInTheDocument()
+      expect(hint()).toBeNull()
+
+      finish()
+      await screen.findByRole('tab', { name: 'T1' })
+      expect(hint()?.textContent).toBe(HINT_EXAMPLE)
+
+      await user.upload(
+        screen.getByLabelText('Upload CSV'),
+        new File([UPLOAD_CSV], 'mine.csv', { type: 'text/csv' }),
+      )
+      await screen.findByRole('tab', { name: 'T9' })
+      expect(hint()).toBeNull()
+      expect(screen.queryByText(/Until you upload/)).not.toBeInTheDocument()
+    })
   })
 
   it('drop zone: drag-over text, two files rejected, valid drop after failed sample load', async () => {
@@ -308,5 +381,65 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'T9' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'T8' })).not.toBeInTheDocument()
     expect(screen.getByText('new.csv')).toBeInTheDocument()
+  })
+
+  it('Upload CSV and remove-file tooltips on focus', async () => {
+    const user = userEvent.setup()
+    stubFetch({ ok: true, status: 200, text: CSV })
+    render(<App />)
+    await screen.findByRole('tab', { name: 'T1' })
+
+    const input = screen.getByLabelText('Upload CSV')
+    const label = input.closest('label') as HTMLElement
+    expect(label).not.toHaveAttribute('tabindex')
+    act(() => input.focus())
+    const uploadTip = await screen.findByRole('tooltip')
+    expect(uploadTip).toHaveTextContent(
+      'Choose a CSV file with A/B test results to analyse instead of the example data.',
+    )
+    expect(label).toHaveAttribute('aria-describedby', uploadTip.id)
+    expect(screen.getByLabelText('Upload CSV')).toBe(input)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    await user.upload(input, new File([CSV], 'mine.csv', { type: 'text/csv' }))
+    await screen.findByText('mine.csv')
+    const remove = screen.getByRole('button', {
+      name: 'Remove uploaded file and return to sample data',
+    })
+    expect(remove).not.toHaveAttribute('tabindex')
+    act(() => remove.focus())
+    const removeTip = await screen.findByRole('tooltip')
+    expect(removeTip).toHaveTextContent('Remove the uploaded file and go back to the example data.')
+    expect(remove).toHaveAttribute('aria-describedby', removeTip.id)
+    act(() => remove.blur())
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it('dialog closes when a file is dropped or removed while open', async () => {
+    stubFetch({ ok: true, status: 200, text: CSV })
+    render(<App />)
+    await screen.findByRole('tab', { name: 'T1' })
+
+    // fireEvent, not userEvent: the open modal sets pointer-events: none on the body.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    const zone = screen.getByText('Upload CSV', { exact: false }).closest('.drop-zone')
+    if (!(zone instanceof HTMLElement)) throw new Error('drop zone not found')
+    const file = new File([UPLOAD_CSV], 'dropped.csv', { type: 'text/csv' })
+    fireEvent.drop(zone, { dataTransfer: { files: [file] } })
+    expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Remove uploaded file and return to sample data',
+        hidden: true,
+      }),
+    )
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

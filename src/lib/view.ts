@@ -101,7 +101,7 @@ export function saveColumns(test: string, columns: readonly string[]): void {
 }
 
 export function clearView(test: string): void {
-  for (const key of [CONCLUSION_KEY, ROWS_KEY, columnsKey(test)]) {
+  for (const key of [ROWS_KEY, columnsKey(test)]) {
     try {
       localStorage.removeItem(key)
     } catch {
@@ -150,7 +150,16 @@ export function moveRow(
   if (index === -1) return prefs
   const offset = dir === 'up' ? -1 : 1
   if (index + offset < 0 || index + offset >= group.length) return prefs
-  const moved = swapped(group, index, offset)
+  return rebuildRows(prefs, defaultOrder, shown, inPinned, swapped(group, index, offset))
+}
+
+function rebuildRows(
+  prefs: RowPrefs,
+  defaultOrder: readonly string[],
+  shown: { pinned: string[]; unpinned: string[] },
+  inPinned: boolean,
+  moved: string[],
+): RowPrefs {
   const pinned = inPinned ? moved : shown.pinned
   const unpinned = inPinned ? shown.unpinned : moved
   const present = new Set(defaultOrder)
@@ -158,6 +167,38 @@ export function moveRow(
     rows: [...pinned, ...unpinned, ...dedupe(prefs.rows).filter((m) => !present.has(m))],
     pinned: [...pinned, ...dedupe(prefs.pinned).filter((m) => !present.has(m))],
   }
+}
+
+function relocated(list: readonly string[], from: number, to: number): string[] {
+  const without = list.filter((_, i) => i !== from)
+  return [...without.slice(0, to), list[from], ...without.slice(to)]
+}
+
+export function moveRowTo(
+  prefs: RowPrefs,
+  defaultOrder: readonly string[],
+  metric: string,
+  target: string,
+): RowPrefs {
+  if (metric === target) return prefs
+  const shown = displayedRows(prefs, defaultOrder)
+  const inPinned = shown.pinned.includes(metric)
+  const group = inPinned ? shown.pinned : shown.unpinned
+  const from = group.indexOf(metric)
+  const to = group.indexOf(target)
+  if (from === -1 || to === -1) return prefs
+  return rebuildRows(prefs, defaultOrder, shown, inPinned, relocated(group, from, to))
+}
+
+export function moveColumnTo(
+  columns: readonly string[],
+  variant: string,
+  target: string,
+): string[] {
+  const from = columns.indexOf(variant)
+  const to = columns.indexOf(target)
+  if (from === -1 || to === -1 || from === to) return [...columns]
+  return relocated(columns, from, to)
 }
 
 export function moveColumn(
@@ -172,7 +213,6 @@ export function moveColumn(
 }
 
 export function isDefaultView(s: {
-  expanded: boolean
   pinned: readonly string[]
   unpinned: readonly string[]
   defaultOrder: readonly string[]
@@ -180,7 +220,6 @@ export function isDefaultView(s: {
   defaultColumns: readonly string[]
 }): boolean {
   return (
-    s.expanded &&
     s.pinned.length === 0 &&
     sameList(s.unpinned, s.defaultOrder) &&
     sameList(s.columns, s.defaultColumns)

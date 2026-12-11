@@ -1,3 +1,5 @@
+import { Tip } from './Tip.tsx'
+
 interface TestTabsProps {
   tests: string[]
   selected: string
@@ -34,14 +36,16 @@ export function MarketChips({ markets, selected, onToggle, onToggleAll }: Market
   const allSelected = markets.length > 0 && markets.every((m) => selected.has(m))
   return (
     <div className="chips" role="group" aria-label="Markets">
-      <button
-        type="button"
-        className="chips__chip chips__chip--all"
-        aria-pressed={allSelected}
-        onClick={onToggleAll}
-      >
-        All
-      </button>
+      <Tip text="Select or clear all markets.">
+        <button
+          type="button"
+          className="chips__chip chips__chip--all"
+          aria-pressed={allSelected}
+          onClick={onToggleAll}
+        >
+          All
+        </button>
+      </Tip>
       <span className="chips__divider" aria-hidden="true" />
       {markets.map((market) => (
         <button

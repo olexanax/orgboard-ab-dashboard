@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
+import { Tip } from './Tip.tsx'
 
 interface UploadControlProps {
   onFiles: (files: File[]) => void
@@ -40,15 +41,17 @@ export function UploadControl({ onFiles }: UploadControlProps) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <label className="upload-button">
-        Upload CSV
-        <input
-          type="file"
-          accept=".csv,text/csv"
-          className="visually-hidden"
-          onChange={handleChange}
-        />
-      </label>
+      <Tip text="Choose a CSV file with A/B test results to analyse instead of the example data.">
+        <label className="upload-button">
+          Upload CSV
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            className="visually-hidden"
+            onChange={handleChange}
+          />
+        </label>
+      </Tip>
       <span className="drop-zone__hint">
         {dragging ? 'Drop to upload' : 'or drop a CSV file here'}
       </span>

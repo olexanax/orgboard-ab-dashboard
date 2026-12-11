@@ -9,7 +9,9 @@ import {
   loadExpanded,
   loadRowPrefs,
   moveColumn,
+  moveColumnTo,
   moveRow,
+  moveRowTo,
   parseColumns,
   parseExpanded,
   parseRowPrefs,
@@ -119,6 +121,72 @@ describe('moveColumn', () => {
   })
 })
 
+describe('moveColumnTo', () => {
+  const cols = Object.freeze(['A', 'B', 'C', 'D'])
+  it('moves to the target index', () => {
+    expect(moveColumnTo(cols, 'A', 'C')).toEqual(['B', 'C', 'A', 'D'])
+    expect(moveColumnTo(cols, 'D', 'B')).toEqual(['A', 'D', 'B', 'C'])
+  })
+  it('returns an equal copy for absent or same names, no mutation', () => {
+    for (const [v, t] of [
+      ['Z', 'A'],
+      ['A', 'Z'],
+      ['B', 'B'],
+    ]) {
+      const r = moveColumnTo(cols, v, t)
+      expect(r).toEqual(['A', 'B', 'C', 'D'])
+      expect(r).not.toBe(cols)
+    }
+    expect(cols).toEqual(['A', 'B', 'C', 'D'])
+  })
+})
+
+describe('moveRowTo', () => {
+  const freeze = (p: RowPrefs): RowPrefs => ({
+    rows: Object.freeze([...p.rows]) as unknown as string[],
+    pinned: Object.freeze([...p.pinned]) as unknown as string[],
+  })
+  it('reorders inside unpinned', () => {
+    const prefs = freeze(EMPTY())
+    expect(moveRowTo(prefs, D, 'a', 'c')).toEqual({ rows: ['b', 'c', 'a', 'd'], pinned: [] })
+    expect(prefs).toEqual(EMPTY())
+  })
+  it('keeps absent saved entries at the end', () => {
+    const prefs = freeze({ rows: ['zzz'], pinned: ['c', 'yyy'] })
+    expect(moveRowTo(prefs, D, 'd', 'a')).toEqual({
+      rows: ['c', 'd', 'a', 'b', 'zzz'],
+      pinned: ['c', 'yyy'],
+    })
+    expect(prefs).toEqual({ rows: ['zzz'], pinned: ['c', 'yyy'] })
+  })
+  it('moves inside pinned', () => {
+    const prefs = freeze({ rows: [], pinned: ['c', 'd'] })
+    expect(moveRowTo(prefs, D, 'c', 'd')).toEqual({
+      rows: ['d', 'c', 'a', 'b'],
+      pinned: ['d', 'c'],
+    })
+  })
+  it('returns the same prefs across groups, for absent metrics and for metric = target', () => {
+    const prefs = freeze({ rows: [], pinned: ['c'] })
+    expect(moveRowTo(prefs, D, 'a', 'c')).toBe(prefs)
+    expect(moveRowTo(prefs, D, 'c', 'a')).toBe(prefs)
+    expect(moveRowTo(prefs, D, 'x', 'a')).toBe(prefs)
+    expect(moveRowTo(prefs, D, 'a', 'x')).toBe(prefs)
+    expect(moveRowTo(prefs, D, 'a', 'a')).toBe(prefs)
+  })
+  it('Q3 holds after moveRowTo then pin/unpin', () => {
+    let prefs = togglePin(EMPTY(), 'c')
+    prefs = moveRowTo(prefs, D, 'd', 'a')
+    expect(prefs).toEqual({ rows: ['c', 'd', 'a', 'b'], pinned: ['c'] })
+    prefs = togglePin(prefs, 'c')
+    expect(displayedRows(prefs, D)).toEqual({ pinned: [], unpinned: ['c', 'd', 'a', 'b'] })
+    prefs = togglePin(prefs, 'b')
+    expect(displayedRows(prefs, D)).toEqual({ pinned: ['b'], unpinned: ['c', 'd', 'a'] })
+    prefs = togglePin(prefs, 'b')
+    expect(displayedRows(prefs, D)).toEqual({ pinned: [], unpinned: ['c', 'd', 'a', 'b'] })
+  })
+})
+
 describe('parse and validate', () => {
   it('dedupes rows (first kept) and drops pinned that is not all strings', () => {
     expect(parseRowPrefs({ rows: ['b', 'a', 'b'], pinned: ['c', 1] })).toEqual({
@@ -160,7 +228,6 @@ describe('parse and validate', () => {
 
 describe('isDefaultView', () => {
   const base = {
-    expanded: true,
     pinned: [] as string[],
     unpinned: ['a', 'b', 'c', 'd'],
     defaultOrder: ['a', 'b', 'c', 'd'],
@@ -174,8 +241,7 @@ describe('isDefaultView', () => {
   it('is true for the untouched view', () => {
     expect(isDefaultView(base)).toBe(true)
   })
-  it('is false when collapsed, pinned, a row moved or a column moved', () => {
-    expect(isDefaultView({ ...base, expanded: false })).toBe(false)
+  it('is false when pinned, a row moved or a column moved', () => {
     expect(isDefaultView({ ...base, pinned: ['a'], unpinned: ['b', 'c', 'd'] })).toBe(false)
     expect(isDefaultView({ ...base, unpinned: ['b', 'a', 'c', 'd'] })).toBe(false)
     expect(isDefaultView({ ...base, columns: ['V1', 'Control'] })).toBe(false)
@@ -232,13 +298,13 @@ describe('storage keys and JSON', () => {
     expect(loadExpanded()).toBe(true)
     expect(loadRowPrefs()).toEqual({ rows: [], pinned: [] })
   })
-  it('clearView removes the three keys and keeps another test columns', () => {
+  it("clearView removes rows and this test's columns, keeps conclusion and another test's columns", () => {
     saveExpanded(false)
     saveRowPrefs({ rows: ['a'], pinned: ['b'] })
     saveColumns('T001', ['V2', 'Control'])
     saveColumns('T002', ['V1', 'Control'])
     clearView('T001')
-    expect(localStorage.getItem('ab-dashboard:v1:conclusion')).toBeNull()
+    expect(localStorage.getItem('ab-dashboard:v1:conclusion')).toBe('{"expanded":false}')
     expect(localStorage.getItem('ab-dashboard:v1:rows')).toBeNull()
     expect(localStorage.getItem('ab-dashboard:v1:columns:T001')).toBeNull()
     expect(localStorage.getItem('ab-dashboard:v1:columns:T002')).toBe('{"columns":["V1","Control"]}')
@@ -279,15 +345,15 @@ describe('storage failures', () => {
     expect(() => clearView('T001')).not.toThrow()
   })
   it('still removes the other keys when one removeItem call throws', () => {
-    saveExpanded(false)
     saveRowPrefs({ rows: ['a'], pinned: [] })
+    saveColumns('T001', ['V2', 'Control'])
     const real = Storage.prototype.removeItem
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
-      if (key === 'ab-dashboard:v1:conclusion') throw new Error('denied')
+      if (key === 'ab-dashboard:v1:rows') throw new Error('denied')
       real.call(this, key)
     })
     expect(() => clearView('T001')).not.toThrow()
-    expect(localStorage.getItem('ab-dashboard:v1:rows')).toBeNull()
+    expect(localStorage.getItem('ab-dashboard:v1:columns:T001')).toBeNull()
   })
   it('works when localStorage is undefined', () => {
     vi.stubGlobal('localStorage', undefined)

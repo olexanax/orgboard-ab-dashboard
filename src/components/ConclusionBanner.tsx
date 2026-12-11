@@ -1,8 +1,9 @@
-import { useId } from 'react'
+import * as Collapsible from '@radix-ui/react-collapsible'
 import { listVariants } from '../lib/calc.ts'
 import { conclusionLines } from '../lib/significance.ts'
 import type { DataRow } from '../lib/types.ts'
 import { conclusionSummary } from '../lib/view.ts'
+import { Tip } from './Tip.tsx'
 
 interface ConclusionBannerProps {
   rows: DataRow[]
@@ -25,37 +26,43 @@ export function ConclusionBanner({
   expanded,
   onToggle,
 }: ConclusionBannerProps) {
-  const bodyId = useId()
   const lines = conclusionLines(rows, test, markets)
   return (
-    <section className="conclusion" aria-label="Conclusion">
-      <div className="conclusion__header">
-        <h2 className="conclusion__title">
-          <button type="button" aria-expanded={expanded} aria-controls={bodyId} onClick={onToggle}>
-            <span className="conclusion__chevron" aria-hidden="true">
-              {expanded ? '\u25BE' : '\u25B8'}
-            </span>
-            Conclusion
-          </button>
-        </h2>
-        {!expanded && (
-          <p className="conclusion__summary">
-            {conclusionSummary(listVariants(rows, test), lines)}
-          </p>
-        )}
-      </div>
-      <div id={bodyId} hidden={!expanded}>
-        <ul className="conclusion__lines">
-          {lines.map((line, i) => (
-            <li key={i}>{line}</li>
-          ))}
-        </ul>
-        <ul className="conclusion__caveats">
-          {CAVEATS.map((caveat) => (
-            <li key={caveat}>{caveat}</li>
-          ))}
-        </ul>
-      </div>
-    </section>
+    <Collapsible.Root asChild open={expanded} onOpenChange={() => onToggle()}>
+      <section className="conclusion" aria-label="Conclusion">
+        <div className="conclusion__header">
+          <h2 className="conclusion__title">
+            <Tip text="Collapse or expand the conclusion.">
+              <Collapsible.Trigger asChild>
+                <button type="button" className="conclusion__bar" aria-label="Conclusion">
+                  Conclusion
+                  {!expanded && (
+                    <span className="conclusion__summary">
+                      {conclusionSummary(listVariants(rows, test), lines)}
+                    </span>
+                  )}
+                  <span className="conclusion__toggle" aria-hidden="true">
+                    {expanded ? 'Hide' : 'Show'}
+                    <span className="conclusion__chevron">{expanded ? '\u25B4' : '\u25BE'}</span>
+                  </span>
+                </button>
+              </Collapsible.Trigger>
+            </Tip>
+          </h2>
+        </div>
+        <Collapsible.Content>
+          <ul className="conclusion__lines">
+            {lines.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+          <ul className="conclusion__caveats">
+            {CAVEATS.map((caveat) => (
+              <li key={caveat}>{caveat}</li>
+            ))}
+          </ul>
+        </Collapsible.Content>
+      </section>
+    </Collapsible.Root>
   )
 }

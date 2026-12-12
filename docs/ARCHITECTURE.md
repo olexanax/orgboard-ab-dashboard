@@ -46,7 +46,7 @@ app -> components -> core / utils
 - React state lives in `app/App.tsx` (loaded rows) and `components/Dashboard` (filters, selection).
 - Persisted preferences use `localStorage`:
   - `core/view`: `ab-dashboard:v1:conclusion` (conclusion bar expanded) and
-    `ab-dashboard:v1:rows` (row order and pins).
+    `ab-dashboard:v1:rows` (row order and pins), plus `ab-dashboard:v1:columns:<test_id>` (column order per test).
   - `utils/theme`: `ab-dashboard:v1:theme` (saved theme choice).
 - Stored values are validated on read; bad or missing data falls back to defaults.
 

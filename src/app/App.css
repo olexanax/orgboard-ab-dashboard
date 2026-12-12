@@ -147,6 +147,17 @@
   padding: 24px 16px;
 }
 
+.app-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-title-row > :last-child {
+  flex-shrink: 0;
+}
+
 .app-header h1 {
   margin: 0;
   font-size: 1.75rem;

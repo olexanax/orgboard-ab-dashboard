@@ -78,7 +78,10 @@ function App() {
   return (
     <main className="app">
       <header className="app-header">
-        <h1>A/B Test Dashboard</h1>
+        <div className="app-title-row">
+          <h1>OrgBoard A/B Dashboard</h1>
+          <ThemeToggle />
+        </div>
         <p className="app-subtitle">Compare test variants by market and metric.</p>
         <div className="app-tools">
           <UploadControl onFiles={handleFiles} />
@@ -97,7 +100,6 @@ function App() {
               </Tip>
             </span>
           )}
-          <ThemeToggle />
         </div>
         {sampleHint !== null && (
           <p className="sample-hint">

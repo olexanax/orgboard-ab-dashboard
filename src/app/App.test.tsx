@@ -603,6 +603,24 @@ describe('App theme', () => {
     expect(media.listeners.size).toBe(0)
   })
 
+  it('shows the page heading OrgBoard A/B Dashboard', async () => {
+    stubMedia(false)
+    await renderApp()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('OrgBoard A/B Dashboard')
+  })
+
+  it('places the theme toggle in the header title row next to the h1, outside the tools row', async () => {
+    stubMedia(false)
+    await renderApp()
+    const toggle = screen.getByRole('button', { name: TO_DARK })
+    const h1 = screen.getByRole('heading', { level: 1 })
+    expect(toggle.closest('header')).not.toBeNull()
+    expect(toggle.closest('.app-tools')).toBeNull()
+    const row = toggle.closest('.app-title-row')
+    expect(row).not.toBeNull()
+    expect(row?.contains(h1)).toBe(true)
+  })
+
   it('puts the theme on the html element so body-level portals inherit it', async () => {
     stubMedia(true)
     await renderApp()

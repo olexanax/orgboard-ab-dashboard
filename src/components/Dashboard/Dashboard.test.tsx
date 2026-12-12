@@ -767,7 +767,7 @@ describe('Dashboard metric row pins and order', () => {
     ])
     render(<Dashboard rows={rows} />)
 
-    expect(rowLabels()).toEqual(['Bounce rate', 'Purchases', 'Sessions'])
+    expect(rowLabels()).toEqual(['Bounce rate', 'Purchases', 'Sessions', 'Conversion rate'])
     await layoutDo(user, async (box) => {
       expect(within(box).getByRole('button', { name: 'Pin Bounce rate' })).toHaveAttribute(
         'aria-pressed',
@@ -876,7 +876,7 @@ describe('Dashboard reset view', () => {
     ])
     rerender(<Dashboard key="b" rows={other} />)
 
-    expect(rowLabels()).toEqual(['Purchases', 'Sessions', 'Bounce rate'])
+    expect(rowLabels()).toEqual(['Purchases', 'Sessions', 'Conversion rate', 'Bounce rate'])
     await layoutDo(user, (box) => {
       expect(within(box).getByRole('button', { name: 'Pin Purchases' })).toHaveAttribute(
         'aria-pressed',
@@ -1733,5 +1733,172 @@ describe('Dashboard edit layout drag', () => {
     // dnd-kit announces pick-up and drop in its live regions; a click must announce nothing
     const spoken = screen.getAllByRole('status', { hidden: true }).map((el) => el.textContent)
     expect(spoken.every((text) => text === '')).toBe(true)
+  })
+})
+
+describe('Dashboard markets present in every variant', () => {
+  function mk(variant: string, market: string, metric: string, value: number, format: ValueFormat) {
+    return { ...makeRow(variant, metric, value, format), market_group: market }
+  }
+  const arm = (variant: string, market: string, s: number, p: number, r: number) => [
+    mk(variant, market, 'sessions', s, 'integer'),
+    mk(variant, market, 'purchases', p, 'integer'),
+    mk(variant, market, 'revenue', r, 'currency_usd'),
+  ]
+  // Control has US and GB, B only US: the old all-markets comparison made B a false Winner.
+  const partial = [
+    ...arm('Control', 'US', 1000, 50, 2500),
+    ...arm('Control', 'GB', 1000, 10, 500),
+    ...arm('B', 'US', 1000, 52, 2600),
+  ]
+  const note = () => document.querySelector('p.market-note')
+
+  it('compares on US only, lists GB as excluded and shows no Winner', () => {
+    render(<Dashboard rows={partial} />)
+    expect(note()).toHaveTextContent(
+      'Compared on markets present in every variant: US. Excluded: GB (missing for B).',
+    )
+    expect(cellsOf('Conversion rate')[variantIndex('Control')]).toHaveTextContent('5.00%')
+    expect(cellsOf('Conversion rate')[variantIndex('B')]).toHaveTextContent('5.20%')
+    expect(cellsOf('Sessions')[variantIndex('Control')]).toHaveTextContent('1,000')
+    expect(screen.getByText(/Not yet significant, no winner/)).toBeInTheDocument()
+    expect(screen.queryByText(/Winner/)).not.toBeInTheDocument()
+  })
+
+  it('joins several exclusions with a comma and several missing variants', () => {
+    const rows = [
+      ...arm('Control', 'US', 1000, 50, 2500),
+      ...arm('V1', 'US', 1000, 50, 2500),
+      ...arm('V2', 'US', 1000, 50, 2500),
+      ...arm('Control', 'AU', 100, 5, 250),
+      ...arm('V1', 'AU', 100, 5, 250),
+      ...arm('Control', 'DE', 100, 5, 250),
+    ]
+    render(<Dashboard rows={rows} />)
+    expect(note()).toHaveTextContent(
+      'Compared on markets present in every variant: US. Excluded: AU (missing for V2), DE (missing for V1, V2).',
+    )
+  })
+
+  it('shows the empty-intersection message and no table or conclusion', () => {
+    const rows = [...arm('Control', 'US', 1000, 50, 2500), ...arm('B', 'GB', 1000, 52, 2600)]
+    render(<Dashboard rows={rows} />)
+    expect(
+      screen.getByText('No market is present in every variant, so there is nothing to compare.'),
+    ).toBeInTheDocument()
+    expect(note()).toBeNull()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Conclusion' })).not.toBeInTheDocument()
+  })
+
+  it('a deselected market is not reported as excluded', async () => {
+    const user = userEvent.setup()
+    render(<Dashboard rows={partial} />)
+    await user.click(screen.getByRole('button', { name: 'GB' }))
+    expect(note()).toBeNull()
+    expect(cellsOf('Conversion rate')[variantIndex('B')]).toHaveTextContent('5.20%')
+  })
+
+  it('the sample data shows no note and the numbers are unchanged', () => {
+    render(<Dashboard rows={loadSampleRows()} />)
+    expect(note()).toBeNull()
+    expect(sessionsCell('V2-FAQ')).toHaveTextContent('33,200')
+    expect(cellsOf('Conversion rate')[variantIndex('Control')]).toHaveTextContent('3.86%')
+    expect(screen.getByText(/Winner: V2-FAQ/)).toBeInTheDocument()
+  })
+
+  it('a derived metric uses only markets that have both parts', () => {
+    const rows = [
+      mk('Control', 'AU', 'sessions', 1000, 'integer'),
+      mk('Control', 'US', 'sessions', 1000, 'integer'),
+      mk('Control', 'US', 'purchases', 50, 'integer'),
+      mk('B', 'AU', 'sessions', 1000, 'integer'),
+      mk('B', 'US', 'sessions', 1000, 'integer'),
+      mk('B', 'US', 'purchases', 60, 'integer'),
+    ]
+    render(<Dashboard rows={rows} />)
+    expect(cellsOf('Conversion rate')[variantIndex('Control')]).toHaveTextContent('5.00%')
+    expect(cellsOf('Conversion rate')[variantIndex('B')]).toHaveTextContent('6.00%')
+  })
+
+  it('a file with only conversion_rate rows shows weighted values, not a dash', () => {
+    const rows = [
+      mk('Control', 'US', 'conversion_rate', 0.04, 'rate'),
+      mk('Control', 'GB', 'conversion_rate', 0.1, 'rate'),
+      mk('Control', 'US', 'purchases', 30, 'integer'),
+      mk('Control', 'GB', 'purchases', 10, 'integer'),
+      mk('B', 'US', 'conversion_rate', 0.05, 'rate'),
+      mk('B', 'GB', 'conversion_rate', 0.1, 'rate'),
+      mk('B', 'US', 'purchases', 30, 'integer'),
+      mk('B', 'GB', 'purchases', 10, 'integer'),
+    ]
+    render(<Dashboard rows={rows} />)
+    // (0.04 * 30 + 0.10 * 10) / 40 = 5.5%; B: (0.05 * 30 + 0.10 * 10) / 40 = 6.25%
+    expect(cellsOf('Conversion rate')[variantIndex('Control')]).toHaveTextContent('5.50%')
+    expect(cellsOf('Conversion rate')[variantIndex('B')]).toHaveTextContent('6.25%')
+  })
+
+  it('derived rows of a file with only sessions, purchases and revenue use rate and dollar formats', () => {
+    // Control US 1000 sessions, 50 purchases, $3000: 5.00%, $60.00, $3.00. B 1000, 60, $4200: 6.00%, $70.00, $4.20
+    const rows = [...arm('Control', 'US', 1000, 50, 3000), ...arm('B', 'US', 1000, 60, 4200)]
+    render(<Dashboard rows={rows} />)
+    expect(cellsOf('Conversion rate')[variantIndex('Control')]).toHaveTextContent('5.00%')
+    const conv = cellsOf('Conversion rate')[variantIndex('B')]
+    expect(conv).toHaveTextContent('6.00%')
+    expect(conv.querySelector('.delta__text')).toHaveTextContent('+1.0 pp (+20.0%)')
+    expect(cellsOf('AOV')[variantIndex('Control')]).toHaveTextContent('$60.00')
+    expect(cellsOf('AOV')[variantIndex('B')]).toHaveTextContent('$70.00')
+    expect(cellsOf('Revenue per visitor')[variantIndex('Control')]).toHaveTextContent('$3.00')
+    expect(cellsOf('Revenue per visitor')[variantIndex('B')]).toHaveTextContent('$4.20')
+  })
+})
+
+describe('Dashboard paired totals and no-change display', () => {
+  function mk(variant: string, metric: string, value: number, format: ValueFormat, market = 'US') {
+    return { ...makeRow(variant, metric, value, format), market_group: market }
+  }
+  const arm = (variant: string, market: string, s: number, p: number, r: number) => [
+    mk(variant, 'sessions', s, 'integer', market),
+    mk(variant, 'purchases', p, 'integer', market),
+    mk(variant, 'revenue', r, 'currency_usd', market),
+  ]
+
+  it('table and banner agree when Control GB has sessions only', () => {
+    const rows = [
+      ...arm('Control', 'US', 1000, 50, 2500),
+      mk('Control', 'sessions', 1000, 'integer', 'GB'),
+      ...arm('B', 'US', 1000, 52, 2600),
+      ...arm('B', 'GB', 1000, 40, 2000),
+    ]
+    render(<Dashboard rows={rows} />)
+    expect(cellsOf('Conversion rate')[variantIndex('Control')]).toHaveTextContent('5.00%')
+    const conv = cellsOf('Conversion rate')[variantIndex('B')]
+    expect(conv).toHaveTextContent('4.60%')
+    expect(conv.querySelector('.delta__text')).toHaveTextContent('-0.4 pp (-8.0%)')
+    expect(cellsOf('Revenue per visitor')[variantIndex('Control')]).toHaveTextContent('$2.50')
+    expect(cellsOf('Revenue per visitor')[variantIndex('B')]).toHaveTextContent('$2.30')
+    expect(
+      screen.getByText(/B: -8\.0% revenue per visitor; conversion -8\.0%\. Not yet significant/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Winner/)).not.toBeInTheDocument()
+  })
+
+  it('a change that displays as 0.0% shows No change without arrow, a real +0.1% keeps its arrow', () => {
+    const rows = [
+      mk('Control', 'sessions', 10000, 'integer'),
+      mk('B', 'sessions', 10004, 'integer'),
+      mk('Control', 'purchases', 10000, 'integer'),
+      mk('B', 'purchases', 10010, 'integer'),
+    ]
+    render(<Dashboard rows={rows} />)
+    const flat = cellsOf('Sessions')[variantIndex('B')]
+    expect(flat.querySelector('.delta__label')).toHaveTextContent('No change')
+    expect(flat.querySelector('.delta__arrow')).toBeNull()
+    expect(flat.querySelector('.delta--neutral')).not.toBeNull()
+    expect(flat.querySelector('.delta__text')).toHaveTextContent('0.0%')
+    const real = cellsOf('Purchases')[variantIndex('B')]
+    expect(real.querySelector('.delta__arrow')).toHaveTextContent('▲')
+    expect(real.querySelector('.delta__label')).toHaveTextContent('Better')
+    expect(real.querySelector('.delta__text')).toHaveTextContent('+0.1%')
   })
 })

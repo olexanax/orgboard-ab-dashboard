@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  effectiveMarkets,
   getMetricConfig,
   listMarkets,
   listMetrics,
@@ -51,6 +52,7 @@ export function Dashboard({ rows }: DashboardProps) {
 
   const markets = listMarkets(rows, test)
   const selected = new Set(markets.filter((m) => !deselected.has(m)))
+  const { used, excluded } = effectiveMarkets(rows, test, selected)
   const columns = resolveColumns(columnsByTest.get(test) ?? null, listVariants(rows, test))
   const metricKeys = listMetrics(rows, test)
   const display = displayedRows(rowPrefs, metricKeys)
@@ -145,21 +147,31 @@ export function Dashboard({ rows }: DashboardProps) {
           />
         </div>
       </div>
+      {excluded.length > 0 && used.size > 0 && (
+        <p className="market-note">
+          Compared on markets present in every variant: {[...used].join(', ')}. Excluded:{' '}
+          {excluded.map((e) => `${e.market} (missing for ${e.missingFor.join(', ')})`).join(', ')}.
+        </p>
+      )}
       {selected.size === 0 ? (
         <p className="empty-selection">Select at least one market.</p>
+      ) : used.size === 0 ? (
+        <p className="empty-selection">
+          No market is present in every variant, so there is nothing to compare.
+        </p>
       ) : (
         <>
           <ConclusionBanner
             rows={rows}
             test={test}
-            markets={selected}
+            markets={used}
             expanded={expanded}
             onToggle={toggleExpanded}
           />
           <MetricTable
             rows={rows}
             test={test}
-            markets={selected}
+            markets={used}
             columns={columns}
             pinned={display.pinned}
             unpinned={display.unpinned}

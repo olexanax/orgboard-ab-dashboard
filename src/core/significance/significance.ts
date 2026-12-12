@@ -1,4 +1,4 @@
-import { aggregate, computeDelta, formatDelta, listVariants } from '@/core/metrics'
+import { computeDelta, formatDelta, listVariants, pairedTotals } from '@/core/metrics'
 import type { Delta } from '@/core/metrics'
 import type { DataRow } from '@/core/types'
 
@@ -58,7 +58,15 @@ export function formatZ(z: number): string {
 }
 
 export function formatP(p: number): string {
-  return p < 0.001 ? '< 0.001' : p.toFixed(3)
+  if (p < 0.001) return '< 0.001'
+  // Rounding must not put the shown value on the wrong side of the 0.05 threshold.
+  for (let digits = 3; digits <= 6; digits++) {
+    const text = p.toFixed(digits)
+    if (p < 0.05 ? Number(text) < 0.05 : Number(text) >= 0.05 && (text !== '0.050' || p === 0.05)) {
+      return text
+    }
+  }
+  return p < 0.05 ? (Math.floor(p * 1e6) / 1e6).toFixed(6) : p.toFixed(6)
 }
 
 /** The p part of the sentence: `p < 0.001` for tiny values, otherwise `p = 0.002`. */
@@ -102,6 +110,12 @@ function cannotCompute(variant: string): ConclusionLine {
   }
 }
 
+function missingInputs(rows: DataRow[], test: string): string[] {
+  return ['sessions', 'purchases', 'revenue'].filter(
+    (m) => !rows.some((r) => r.test_id === test && r.metric === m),
+  )
+}
+
 function relativeOf(delta: Delta): number {
   return delta.kind === 'change' ? delta.relative : 0
 }
@@ -112,30 +126,53 @@ function variantLine(
   variant: string,
   markets: ReadonlySet<string>,
 ): ConclusionLine {
-  const get = (v: string, metric: string) => aggregate(rows, test, v, markets, metric)
-  const cSessions = get('Control', 'sessions')
-  const cPurchases = get('Control', 'purchases')
-  const cRevenue = get('Control', 'revenue')
-  const vSessions = get(variant, 'sessions')
-  const vPurchases = get(variant, 'purchases')
-  const vRevenue = get(variant, 'revenue')
+  const absent = missingInputs(rows, test)
+  if (absent.length > 0) {
+    return {
+      kind: 'cannot-compute',
+      variant,
+      text: `${variant}: no verdict: the file has no ${absent.join(', ')} rows for this test.`,
+      stats: null,
+    }
+  }
+  const arm = (v: string) => ({
+    conversion: pairedTotals(rows, test, v, markets, 'purchases', 'sessions'),
+    revenue: pairedTotals(rows, test, v, markets, 'revenue', 'sessions'),
+  })
+  const control = arm('Control')
+  const other = arm(variant)
   if (
-    cSessions === null ||
-    cPurchases === null ||
-    cRevenue === null ||
-    vSessions === null ||
-    vPurchases === null ||
-    vRevenue === null ||
-    cSessions <= 0 ||
-    vSessions <= 0 ||
-    cRevenue === 0
+    control.conversion === null ||
+    control.revenue === null ||
+    other.conversion === null ||
+    other.revenue === null ||
+    control.conversion.den <= 0 ||
+    other.conversion.den <= 0 ||
+    control.revenue.den <= 0 ||
+    other.revenue.den <= 0 ||
+    control.revenue.num === 0
   ) {
     return cannotCompute(variant)
   }
 
-  const stat = twoProportionZTest(cPurchases, cSessions, vPurchases, vSessions)
-  const rpvDelta = computeDelta(cRevenue / cSessions, vRevenue / vSessions, 'integer', 'neutral')
-  const crDelta = computeDelta(cPurchases / cSessions, vPurchases / vSessions, 'integer', 'neutral')
+  const stat = twoProportionZTest(
+    control.conversion.num,
+    control.conversion.den,
+    other.conversion.num,
+    other.conversion.den,
+  )
+  const rpvDelta = computeDelta(
+    control.revenue.num / control.revenue.den,
+    other.revenue.num / other.revenue.den,
+    'integer',
+    'neutral',
+  )
+  const crDelta = computeDelta(
+    control.conversion.num / control.conversion.den,
+    other.conversion.num / other.conversion.den,
+    'integer',
+    'neutral',
+  )
   // Control conversion 0 gives no relative change (would be Infinity): treated as cannot compute.
   if (stat === null || rpvDelta.kind === 'none' || crDelta.kind === 'none') {
     return cannotCompute(variant)

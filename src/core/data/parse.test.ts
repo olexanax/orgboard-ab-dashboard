@@ -90,14 +90,31 @@ describe('parseCsv', () => {
     })
   })
 
-  it('keeps a data row whose dataset_label starts with #', () => {
-    const text = `${HEADER}\n#x,T1,Test,Control,US,2026-10-01,2026-10-21,sessions,5,integer,\n${row('purchases', '3')}\n`
-    const result = parseCsv(text)
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.rows).toHaveLength(2)
-    expect(result.rows[0].dataset_label).toBe('#x')
-    expect(result.rows[0].value).toBe(5)
+  it('a short # line is a comment, a full-width row starting with # is data', () => {
+    const short = `${HEADER}\n# note\n${row('purchases', '3')}\n`
+    const r1 = parseCsv(short)
+    expect(r1.ok && r1.rows).toHaveLength(1)
+
+    const full = `${HEADER}\n#E,T1,Test,Control,US,2026-10-01,2026-10-21,sessions,5,integer,\n${row('purchases', '3')}\n`
+    const r2 = parseCsv(full)
+    expect(r2.ok).toBe(true)
+    if (!r2.ok) return
+    expect(r2.rows).toHaveLength(2)
+    expect(r2.rows[0].dataset_label).toBe('#E')
+    expect(r2.rows[0].value).toBe(5)
+
+    const bad = `${HEADER}\n# note\n#E,T1,Test,Control,US,2026-10-01,2026-10-21,sessions,x,integer,\n`
+    expect(parseCsv(bad)).toEqual({
+      ok: false,
+      error: 'Line 3: value "x" for metric "sessions" is not a number.',
+    })
+  })
+
+  it('unknown value_format quotes the original case', () => {
+    expect(parseCsv(`${HEADER}\n# c\n${row('sessions', '5', 'Percent')}\n`)).toEqual({
+      ok: false,
+      error: 'Line 3: unknown value_format "Percent" (expected integer, currency_usd or rate).',
+    })
   })
 
   it('a file with only blank and comment lines -> empty message', () => {
@@ -160,5 +177,172 @@ describe('loadData', () => {
       /assessment-sample-ab-test-data\.EXAMPLE\.csv$/,
     )
     expect(fake.mock.calls[0][1]).toEqual({ cache: 'no-store' })
+  })
+})
+
+describe('parseCsv input hygiene', () => {
+  const err = (text: string) => {
+    const r = parseCsv(text)
+    return r.ok ? 'OK' : r.error
+  }
+  const body = (cells: string[]) => cells.join(',')
+  // dataset_label,test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format,notes
+  const line = (o: Record<string, string> = {}) =>
+    body(
+      [
+        ['dataset_label', 'E'],
+        ['test_id', 'T1'],
+        ['test_name', 'Test'],
+        ['variant', 'Control'],
+        ['market_group', 'US'],
+        ['period_start', '2026-10-01'],
+        ['period_end', '2026-10-21'],
+        ['metric', 'sessions'],
+        ['value', '5'],
+        ['value_format', 'integer'],
+        ['notes', ''],
+      ].map(([k, v]) => (k in o ? o[k] : v)),
+    )
+
+  it('header names are trimmed and lowercased, cells trimmed, value_format lowercased', () => {
+    const header = HEADER.split(',')
+      .map((h) => ` ${h[0].toUpperCase()}${h.slice(1)} `)
+      .join(',')
+    const result = parseCsv(
+      `${header}\n  E , T1 , Test , Control , US ,2026-10-01,2026-10-21, sessions , 5 , Integer ,\n`,
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.rows[0]).toMatchObject({
+      test_id: 'T1',
+      market_group: 'US',
+      metric: 'sessions',
+      value: 5,
+      value_format: 'integer',
+    })
+  })
+
+  it('the Rate value_format spelling is accepted as rate', () => {
+    const r = parseCsv(`${HEADER}\n${line({ value_format: ' Rate ', value: '0.5' })}\n`)
+    expect(r.ok && r.rows[0].value_format).toBe('rate')
+  })
+
+  it('variant control in any case becomes Control, other variants keep their case', () => {
+    const text = [
+      HEADER,
+      line({ variant: 'control' }),
+      line({ variant: 'CONTROL', metric: 'purchases' }),
+      line({ variant: 'v1' }),
+    ].join('\n')
+    const r = parseCsv(text)
+    expect(r.ok && r.rows.map((x) => x.variant)).toEqual(['Control', 'Control', 'v1'])
+  })
+
+  it.each([
+    ['test_id', 'Line 2: test_id is empty.'],
+    ['variant', 'Line 2: variant is empty.'],
+    ['market_group', 'Line 2: market_group is empty.'],
+    ['metric', 'Line 2: metric is empty.'],
+  ])('empty %s -> %s', (column, message) => {
+    expect(err(`${HEADER}\n${line({ [column]: '  ' })}\n`)).toBe(message)
+  })
+
+  it('empty field error uses the physical line number after comments and blanks', () => {
+    const text = `# c\n\n${HEADER}\n${line()}\n${line({ variant: '', metric: 'purchases' })}\n`
+    expect(err(text)).toBe('Line 5: variant is empty.')
+  })
+
+  it.each(['0x10', '1,000', 'Infinity', '-Infinity', 'NaN', '1e999', '1_0', '--1', '1e', ' '])(
+    'rejects value %j as not a number',
+    (value) => {
+      const quoted = value.includes(',') ? `"${value}"` : value
+      expect(err(`${HEADER}\n${line({ value: quoted })}\n`)).toBe(
+        `Line 2: value "${value.trim()}" for metric "sessions" is not a number.`,
+      )
+    },
+  )
+
+  it.each([
+    ['-1.5', -1.5],
+    ['1e3', 1000],
+    ['1.5E-2', 0.015],
+    ['+7', 7],
+    ['.5', 0.5],
+    ['5.', 5],
+    ['0', 0],
+  ])('accepts value %s as %d', (value, expected) => {
+    const r = parseCsv(`${HEADER}\n${line({ value })}\n`)
+    expect(r.ok && r.rows[0].value).toBe(expected)
+  })
+
+  it('duplicate (test, variant, market, metric) -> error with line number', () => {
+    const text = `${HEADER}\n${line()}\n${line({ metric: 'purchases' })}\n${line({ value: '9' })}\n`
+    expect(err(text)).toBe('Line 4: duplicate row for T1 / Control / US / sessions.')
+  })
+
+  it('the same metric in another market, variant or test is not a duplicate', () => {
+    const text = [
+      HEADER,
+      line(),
+      line({ market_group: 'GB' }),
+      line({ variant: 'V1' }),
+      line({ test_id: 'T2' }),
+    ].join('\n')
+    const r = parseCsv(text)
+    expect(r.ok && r.rows).toHaveLength(4)
+  })
+
+  it('a duplicate differing only by variant case (control vs Control) is a duplicate', () => {
+    const text = `${HEADER}\n${line()}\n${line({ variant: 'control' })}\n`
+    expect(err(text)).toBe('Line 3: duplicate row for T1 / Control / US / sessions.')
+  })
+
+  it('same metric with two value_format values in a test -> error naming both', () => {
+    const text = `${HEADER}\n${line({ value_format: 'rate', metric: 'bounce' })}\n${line({ market_group: 'GB', value_format: 'integer', metric: 'bounce' })}\n`
+    expect(err(text)).toBe('Line 3: metric bounce has value_format integer here but rate earlier.')
+  })
+
+  it('the same metric with different formats in different tests is allowed', () => {
+    const text = `${HEADER}\n${line({ metric: 'm' })}\n${line({ test_id: 'T2', metric: 'm', value_format: 'rate' })}\n`
+    expect(err(text)).toBe('OK')
+  })
+
+  it('a # line in the middle of the file is skipped and later lines keep physical numbers', () => {
+    const text = `${HEADER}\n${line()}\n# note, with, commas\n${line({ metric: 'purchases', value: 'abc' })}\n`
+    expect(err(text)).toBe('Line 4: value "abc" for metric "purchases" is not a number.')
+    const ok = parseCsv(
+      `${HEADER}\n${line()}\n  # indented comment\n${line({ metric: 'purchases' })}\n`,
+    )
+    expect(ok.ok && ok.rows).toHaveLength(2)
+  })
+
+  const comma = [HEADER, line(), line({ metric: 'purchases', value: '3' })].join('\n')
+  it.each([
+    ['semicolon', ';'],
+    ['tab', '\t'],
+  ])('%s-delimited file parses equal to the comma version', (_name, d) => {
+    const converted = comma
+      .split('\n')
+      .map((l) => l.split(',').join(d))
+      .join('\n')
+    const expected = parseCsv(comma)
+    expect(expected.ok).toBe(true)
+    expect(parseCsv(converted)).toEqual(expected)
+  })
+
+  it('a single-column header -> delimiter message', () => {
+    expect(err('metric\nsessions\n')).toBe(
+      'Could not detect the delimiter: use commas, semicolons or tabs.',
+    )
+  })
+
+  it('BOM and CRLF still parse', () => {
+    const r = parseCsv(`\uFEFF${comma.split('\n').join('\r\n')}\r\n`)
+    expect(r.ok && r.rows).toHaveLength(2)
+  })
+
+  it('the bundled sample still parses to 132 rows', () => {
+    const r = parseCsv(readFileSync('public/assessment-sample-ab-test-data.EXAMPLE.csv', 'utf8'))
+    expect(r.ok && r.rows).toHaveLength(132)
   })
 })

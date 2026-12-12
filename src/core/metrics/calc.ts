@@ -22,20 +22,58 @@ export function listVariants(rows: DataRow[], test: string): string[] {
     : variants
 }
 
-/** Known metrics in fixed order, then any other metric in file order; only those present. */
+/** Known metrics in fixed order, then any other metric in file order; only those present or derivable. */
 export function listMetrics(rows: DataRow[], test: string): string[] {
   const present = unique(rows.filter((r) => r.test_id === test).map((r) => r.metric))
-  const known = KNOWN_METRIC_ORDER.filter((m) => present.includes(m))
+  const derivable = (m: string) => {
+    const config = getMetricConfig(m, 'integer')
+    return (
+      config.aggregation === 'derived' &&
+      present.includes(config.numerator) &&
+      present.includes(config.denominator)
+    )
+  }
+  const known = KNOWN_METRIC_ORDER.filter((m) => present.includes(m) || derivable(m))
   const knownSet = new Set<string>(KNOWN_METRIC_ORDER)
   return [...known, ...present.filter((m) => !knownSet.has(m))]
 }
 
-/** value_format of the first row of this metric in the test (falls back to the whole data, then integer). */
+/** value_format of the first row of this metric in the test (falls back to the whole data, then the known metric's own format, then integer). */
 export function metricFormat(rows: DataRow[], test: string, metric: string): ValueFormat {
   const row =
     rows.find((r) => r.test_id === test && r.metric === metric) ??
     rows.find((r) => r.metric === metric)
-  return row ? row.value_format : 'integer'
+  if (row) return row.value_format
+  return getMetricConfig(metric, 'integer').format
+}
+
+export interface EffectiveMarkets {
+  used: Set<string>
+  excluded: { market: string; missingFor: string[] }[]
+}
+
+/** Selected markets in which every variant of the test has at least one row (any metric). */
+export function effectiveMarkets(
+  rows: DataRow[],
+  test: string,
+  selected: ReadonlySet<string>,
+): EffectiveMarkets {
+  const variants = listVariants(rows, test)
+  const present = new Map<string, Set<string>>()
+  for (const r of rows) {
+    if (r.test_id !== test) continue
+    const set = present.get(r.variant) ?? new Set<string>()
+    set.add(r.market_group)
+    present.set(r.variant, set)
+  }
+  const used = new Set<string>()
+  const excluded: EffectiveMarkets['excluded'] = []
+  for (const market of selected) {
+    const missingFor = variants.filter((v) => !present.get(v)?.has(market))
+    if (missingFor.length === 0) used.add(market)
+    else excluded.push({ market, missingFor })
+  }
+  return { used, excluded }
 }
 
 function marketValues(
@@ -67,6 +105,27 @@ function sumOf(values: Map<string, number>): number | null {
   return total
 }
 
+/**
+ * Numerator and denominator summed only over the markets where both exist for this arm.
+ * The shared rule for derived metrics, used by the table and by the verdict.
+ */
+export function pairedTotals(
+  rows: DataRow[],
+  test: string,
+  variant: string,
+  markets: ReadonlySet<string>,
+  numerator: string,
+  denominator: string,
+): { num: number; den: number } | null {
+  const numByMarket = marketValues(rows, test, variant, markets, numerator)
+  const denByMarket = marketValues(rows, test, variant, markets, denominator)
+  const both = (values: Map<string, number>, other: Map<string, number>) =>
+    new Map([...values].filter(([market]) => other.has(market)))
+  const num = sumOf(both(numByMarket, denByMarket))
+  const den = sumOf(both(denByMarket, numByMarket))
+  return num === null || den === null ? null : { num, den }
+}
+
 export function aggregate(
   rows: DataRow[],
   test: string,
@@ -81,10 +140,27 @@ export function aggregate(
   if (config.aggregation === 'sum') return sumOf(get(metric))
 
   if (config.aggregation === 'derived') {
-    const num = sumOf(get(config.numerator))
-    const den = sumOf(get(config.denominator))
-    if (num === null || den === null || den === 0) return null
-    return num / den
+    const hasRows = (m: string) => rows.some((r) => r.test_id === test && r.metric === m)
+    if (!hasRows(config.numerator) || !hasRows(config.denominator)) {
+      // Inputs absent: show the file's own pre-aggregated value, weighted by its own denominator, else the other counter, else a plain mean.
+      const own = get(metric)
+      if (own.size === 0) return null
+      const weightMetric = [config.denominator, 'purchases', 'sessions'].find(hasRows)
+      if (weightMetric === undefined) return sumOf(own)! / own.size
+      const weights = get(weightMetric)
+      let weighted = 0
+      let totalWeight = 0
+      for (const [market, rate] of own) {
+        const w = weights.get(market)
+        if (w === undefined) continue
+        weighted += rate * w
+        totalWeight += w
+      }
+      return totalWeight === 0 ? null : weighted / totalWeight
+    }
+    const totals = pairedTotals(rows, test, variant, markets, config.numerator, config.denominator)
+    if (totals === null || totals.den === 0) return null
+    return totals.num / totals.den
   }
 
   const rates = get(metric)
@@ -138,5 +214,8 @@ export function computeDelta(
     tone = better ? 'good' : 'bad'
   }
   const change: Delta = { kind: 'change', relative, up, label, tone }
-  return format === 'rate' ? { ...change, pp: (variant - control) * 100 } : change
+  const roundsToZero = (n: number) => Number(Math.abs(n).toFixed(1)) === 0
+  const pp = (variant - control) * 100
+  if (roundsToZero(relative) && (format !== 'rate' || roundsToZero(pp))) return { kind: 'zero' }
+  return format === 'rate' ? { ...change, pp } : change
 }

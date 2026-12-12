@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { listMarkets } from '@/core/metrics'
+import { effectiveMarkets, listMarkets } from '@/core/metrics'
 import { parseCsv } from '@/core/data'
 import {
   conclusionLines,
@@ -260,10 +260,22 @@ describe('conclusionLines cases', () => {
       { Control: { s: 100, p: 0, r: 500 }, V1: { s: 100, p: 5, r: 600 } },
     ],
   ]
+  const noRows = (v: string, what: string): ConclusionLine => ({
+    kind: 'cannot-compute',
+    variant: v,
+    text: `${v}: no verdict: the file has no ${what} rows for this test.`,
+    stats: null,
+  })
   for (const [name, arms] of cannotCases) {
     it(`cannot compute: ${name}`, () => {
       const out = lines(build(arms))
-      expect(out).toEqual([cannot('V1')])
+      const expected =
+        name === 'missing purchases rows'
+          ? noRows('V1', 'purchases')
+          : name === 'missing revenue rows'
+            ? noRows('V1', 'revenue')
+            : cannot('V1')
+      expect(out).toEqual([expected])
       const text = out.map((l) => l.text).join('\n')
       expect(text).not.toMatch(/NaN|Infinity|undefined/)
     })
@@ -388,5 +400,170 @@ describe('conclusionLines kind, variant and stats', () => {
       expect(line.text).not.toMatch(/z =|p =|p </)
       expect(line.text).not.toContain('statistically significant')
     }
+  })
+})
+
+describe('formatP near the 0.05 threshold', () => {
+  it('prints 4 decimals when 3 decimals would show 0.050, except for exactly 0.05', () => {
+    expect(formatP(0.0497)).toBe('0.0497')
+    expect(formatP(0.0503)).toBe('0.0503')
+    expect(formatP(0.05)).toBe('0.050')
+    expect(formatP(0.0494)).toBe('0.049')
+    expect(formatP(0.0507)).toBe('0.051')
+    expect(formatP(0.0009996)).toBe('< 0.001')
+  })
+})
+
+describe('conclusionLines near the threshold and with partial data', () => {
+  it('Control 35/1000 vs B 53/1000 is a Winner shown with p = 0.0497, never 0.050', () => {
+    // pooled 88/2000 = 0.044, se = sqrt(0.044 * 0.956 * 0.002) = 0.0091723, z = 0.018 / se = 1.9625
+    // two-sided p = 0.04971 (< 0.05)
+    const rows = build({
+      Control: { s: 1000, p: 35, r: 3500 },
+      V1: { s: 1000, p: 53, r: 5300 },
+    })
+    expect(lines(rows)).toEqual([
+      {
+        kind: 'winner',
+        variant: 'V1',
+        text: 'V1: +51.4% revenue per visitor; conversion +51.4%. Winner: V1.',
+        stats: '(z = 1.96, p = 0.0497)',
+      },
+    ])
+  })
+
+  it('p just above 0.05 stays not significant (Control 35 vs B 52: p = 0.0624)', () => {
+    const rows = build({
+      Control: { s: 1000, p: 35, r: 3500 },
+      V1: { s: 1000, p: 52, r: 5200 },
+    })
+    const out = lines(rows)
+    expect(out[0].kind).toBe('not-significant')
+    expect(out[0].stats).toBe('(z = 1.86, p = 0.062)')
+  })
+
+  it('markets where B has no rows: US-only comparison is 5.0% vs 5.2%, not a Winner', () => {
+    const rows = [
+      row('Control', 'sessions', 1000, 'integer', 'US'),
+      row('Control', 'purchases', 50, 'integer', 'US'),
+      row('Control', 'revenue', 2500, 'currency_usd', 'US'),
+      row('Control', 'sessions', 1000, 'integer', 'GB'),
+      row('Control', 'purchases', 10, 'integer', 'GB'),
+      row('Control', 'revenue', 500, 'currency_usd', 'GB'),
+      row('B', 'sessions', 1000, 'integer', 'US'),
+      row('B', 'purchases', 52, 'integer', 'US'),
+      row('B', 'revenue', 2600, 'currency_usd', 'US'),
+    ]
+    // z = 0.0020 / sqrt(0.051 * 0.949 * 0.002) = 0.2033, p = 0.839
+    const { used } = effectiveMarkets(rows, 'T', new Set(['US', 'GB']))
+    expect([...used]).toEqual(['US'])
+    expect(conclusionLines(rows, 'T', used)).toEqual([
+      {
+        kind: 'not-significant',
+        variant: 'B',
+        text: 'B: +4.0% revenue per visitor; conversion +4.0%. Not yet significant, no winner.',
+        stats: '(z = 0.20, p = 0.839)',
+      },
+    ])
+  })
+})
+
+describe('no verdict when the file lacks input metrics', () => {
+  const sig = (metric: string, v: string) => row(v, metric, 0.1, 'rate')
+  const noVerdict = (list: string): ConclusionLine => ({
+    kind: 'cannot-compute',
+    variant: 'V1',
+    text: `V1: no verdict: the file has no ${list} rows for this test.`,
+    stats: null,
+  })
+
+  it('only signup_rate and avg_session_seconds names sessions, purchases, revenue', () => {
+    const rows = ['Control', 'V1'].flatMap((v) => [
+      sig('signup_rate', v),
+      row(v, 'avg_session_seconds', 90),
+    ])
+    expect(lines(rows)).toEqual([noVerdict('sessions, purchases, revenue')])
+  })
+
+  it('only sessions and revenue names purchases', () => {
+    const rows = ['Control', 'V1'].flatMap((v) => [
+      row(v, 'sessions', 1000),
+      row(v, 'revenue', 500, 'currency_usd'),
+    ])
+    expect(lines(rows)).toEqual([noVerdict('purchases')])
+  })
+
+  it('only purchases names sessions, revenue', () => {
+    const rows = ['Control', 'V1'].map((v) => row(v, 'purchases', 5))
+    expect(lines(rows)).toEqual([noVerdict('sessions, revenue')])
+  })
+})
+
+describe('formatP never crosses 0.05 by rounding', () => {
+  it.each([
+    [0.04996, '0.04996'],
+    [0.04995, '0.04995'],
+    [0.049951, '0.04995'],
+    [0.049999999, '0.049999'],
+  ])('p = %s below 0.05 shows %s', (p, shown) => {
+    expect(formatP(p)).toBe(shown)
+    expect(parseFloat(formatP(p))).toBeLessThan(0.05)
+  })
+
+  it.each([
+    [0.05001, '0.0500'],
+    [0.0503, '0.0503'],
+    [0.0504999, '0.0505'],
+  ])('p = %s above 0.05 shows %s, never below 0.05', (p, shown) => {
+    expect(formatP(p)).toBe(shown)
+    expect(parseFloat(formatP(p))).toBeGreaterThanOrEqual(0.05)
+  })
+
+  it('exactly 0.05 -> 0.050', () => {
+    expect(formatP(0.05)).toBe('0.050')
+  })
+})
+
+describe('conclusionLines paired totals and zero changes', () => {
+  it('uses paired totals per arm: Control GB has sessions only, so Control is US only', () => {
+    const rows = [
+      row('Control', 'sessions', 1000, 'integer', 'US'),
+      row('Control', 'purchases', 50, 'integer', 'US'),
+      row('Control', 'revenue', 2500, 'currency_usd', 'US'),
+      row('Control', 'sessions', 1000, 'integer', 'GB'),
+      row('B', 'sessions', 1000, 'integer', 'US'),
+      row('B', 'purchases', 52, 'integer', 'US'),
+      row('B', 'revenue', 2600, 'currency_usd', 'US'),
+      row('B', 'sessions', 1000, 'integer', 'GB'),
+      row('B', 'purchases', 40, 'integer', 'GB'),
+      row('B', 'revenue', 2000, 'currency_usd', 'GB'),
+    ]
+    const { used } = effectiveMarkets(rows, 'T', new Set(['US', 'GB']))
+    expect(used.size).toBe(2)
+    // Control: 50 / 1000 = 5.0%, $2.50. B: 92 / 2000 = 4.6%, 4600 / 2000 = $2.30 (-8.0% both).
+    // pooled 142 / 3000, z = -0.004 / sqrt(0.047333 * 0.952667 * 0.0015) = -0.486, p = 0.627
+    expect(conclusionLines(rows, 'T', used)).toEqual([
+      {
+        kind: 'not-significant',
+        variant: 'B',
+        text: 'B: -8.0% revenue per visitor; conversion -8.0%. Not yet significant, no winner.',
+        stats: '(z = -0.49, p = 0.627)',
+      },
+    ])
+  })
+
+  it('a change displayed as 0.0% is not an opposite sign (not mixed)', () => {
+    // revenue per visitor 2.5 -> 2.501 is +0.04% (shown 0.0%); conversion 50 -> 49 per 1000 is -2.0%
+    // z = -0.001 / sqrt(0.0495 * 0.9505 * 0.002) = -0.103, p = 0.918
+    const rows = build({
+      Control: { s: 1000, p: 50, r: 2500 },
+      V1: { s: 1000, p: 49, r: 2501 },
+    })
+    expect(lines(rows)).toEqual([
+      notSignificant(
+        'V1: 0.0% revenue per visitor; conversion -2.0%. Not yet significant, no winner.',
+        '(z = -0.10, p = 0.918)',
+      ),
+    ])
   })
 })

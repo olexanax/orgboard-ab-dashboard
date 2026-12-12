@@ -26,9 +26,26 @@ describe('formatDelta', () => {
     expect(text(0.29, 0.27, 'rate')).toBe('-2.0 pp (-6.9%)')
   })
 
-  it('tiny rate change -> +0.0 pp/-0.0 pp', () => {
-    expect(text(0.27, 0.27001, 'rate')).toBe('+0.0 pp (+0.0%)')
-    expect(text(0.27, 0.26999, 'rate')).toBe('-0.0 pp (-0.0%)')
+  it('tiny rate change prints 0.0 pp and 0.0% without a sign', () => {
+    expect(text(0.27, 0.27001, 'rate')).toBe('0.0 pp (0.0%)')
+    expect(text(0.27, 0.26999, 'rate')).toBe('0.0 pp (0.0%)')
+  })
+
+  it('relative change that rounds to zero has no sign, either direction (-0.04% / +0.04%)', () => {
+    // 10000 -> 9996 is -0.04%; 10000 -> 10004 is +0.04%; both round to 0.0 at one decimal
+    expect(text(10000, 9996, 'integer')).toBe('0.0%')
+    expect(text(10000, 10004, 'integer')).toBe('0.0%')
+    // 0.27 -> 0.270004 is +0.0015 pp and +0.0015%
+    expect(text(0.27, 0.270004, 'rate')).toBe('0.0 pp (0.0%)')
+    // just above the rounding edge keeps its sign: -0.06% rounds to -0.1%
+    expect(text(10000, 9994, 'integer')).toBe('-0.1%')
+    expect(text(10000, 10006, 'integer')).toBe('+0.1%')
+  })
+
+  it('pp value that rounds to zero but relative does not keeps the relative sign', () => {
+    // 0.001 -> 0.0011 is +0.01 pp (rounds to 0.0) and +10% relative
+    expect(text(0.001, 0.0011, 'rate')).toBe('0.0 pp (+10.0%)')
+    expect(text(0.001, 0.0009, 'rate')).toBe('0.0 pp (-10.0%)')
   })
 
   it('exact zero texts', () => {

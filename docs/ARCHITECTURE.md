@@ -56,6 +56,10 @@ Metrics are described in the `METRICS` registry in `core/metrics/metrics.ts` (la
 falls back to a neutral row (no good/bad colouring), summed or weighted by purchases depending on the CSV value format. To give a new
 metric a label or direction, add one registry entry; no other code changes.
 
+## Effective markets
+
+`effectiveMarkets` (`core/metrics/calc.ts`) keeps the selected markets present in every variant; the table and the verdict use only those, and derived metrics (table and verdict alike) sum numerator and denominator through the shared `pairedTotals` helper so they cannot diverge.
+
 ## Tests
 
 Tests live next to the code they test (`parse.ts` and `parse.test.ts` in the same folder).

@@ -19,7 +19,9 @@ export function formatValue(value: number | null, format: ValueFormat): string {
 }
 
 function signed(n: number, suffix: string): string {
-  return `${n < 0 ? '-' : '+'}${Math.abs(n).toFixed(1)}${suffix}`
+  const text = Math.abs(n).toFixed(1)
+  if (Number(text) === 0) return `${text}${suffix}`
+  return `${n < 0 ? '-' : '+'}${text}${suffix}`
 }
 
 export function formatDelta(delta: Delta, format: ValueFormat): string {

@@ -7,7 +7,7 @@ It was built as a take-home assessment: show variants side by side with 8 requir
 ## Features
 
 - Variants side by side, one column per variant, with the change versus Control (relative % and, for rates, percentage points).
-- Market filters (one chip per market group) with an "All" toggle. All numbers are recomputed for the selected markets.
+- Market filters (one chip per market group) with an "All" toggle. All numbers are recomputed for the selected markets that are present in every variant; a note lists any excluded market.
 - Conclusion block: one plain-language verdict per variant with a status pill (Winner, Worse, No clear difference, Cannot compute) and the z and p values.
 - Significance test on conversion rate (pooled two-proportion z-test).
 - Upload your own CSV (up to 50 MB). The file is validated and errors say what is wrong and on which line.
@@ -58,14 +58,14 @@ One row per (test, variant, market, metric). Header columns, all required (the p
 | `dataset_label` | Free text label of the dataset |
 | `test_id` | Test identifier (the page shows one test at a time) |
 | `test_name` | Human-readable test name |
-| `variant` | Variant name. A variant named exactly `Control` is the baseline and is listed first |
+| `variant` | Variant name. A variant named `control` (any case) is the baseline, shown as `Control` and listed first |
 | `market_group` | Market, such as `US` or `GB` |
 | `period_start`, `period_end` | Test period, kept as text |
 | `metric` | Metric name, such as `sessions` |
-| `value` | Number. Empty or non-numeric values are rejected |
+| `value` | Plain decimal or exponent number (`-1.5`, `1e3`). Empty or non-numeric values are rejected, as are thousands separators, hex, `Infinity` and `NaN` |
 | `value_format` | `integer`, `currency_usd` or `rate` (a fraction, so 0.04 means 4%). Anything else is rejected |
 
-An optional `notes` column is read if present. Values are comma separated. Before the header, a UTF-8 byte-order mark, blank lines and lines starting with `#` are skipped, so a comment can describe the file. Errors name the line, for example `Line 5: unknown value_format "x" (expected integer, currency_usd or rate).`
+An optional `notes` column is read if present. The delimiter (comma, semicolon or tab) is detected automatically from the header line. A UTF-8 byte-order mark and blank lines are skipped, and so are `#` comment lines anywhere in the file (a `#` line that has as many delimiters as the header is kept as a data row). Headers and cells are trimmed, headers and `value_format` are case-insensitive. Errors name the physical line, for example `Line 5: unknown value_format "x" (expected integer, currency_usd or rate).` Other errors: an empty `test_id`, `variant`, `market_group` or `metric`; a duplicate row for the same test, variant, market and metric; one metric with two `value_format` values within a test; `Could not detect the delimiter: use commas, semicolons or tabs.`
 
 ### Adding metrics
 
@@ -94,8 +94,8 @@ Other upload checks: more than one file is refused, and files over 50 MB are ref
 
 Everything is calculated from the raw rows of the selected test and markets (`src/core/metrics/calc.ts`).
 
-- Counters (`sessions`, `add_to_cart`, `checkout_started`, `purchases`, `revenue`) are summed over the selected markets.
-- Conversion rate = purchases / sessions, AOV = revenue / purchases, revenue per visitor = revenue / sessions. They are recomputed from the sums. The file's own `conversion_rate`, `aov` and `revenue_per_visitor` rows are ignored, which keeps multi-market totals correct (averaging per-market ratios would be wrong). If the denominator is 0 or missing, the value is shown as unavailable.
+- Counters (`sessions`, `add_to_cart`, `checkout_started`, `purchases`, `revenue`) are summed over the compared markets (the selected ones present in every variant).
+- Conversion rate = purchases / sessions, AOV = revenue / purchases, revenue per visitor = revenue / sessions. They are recomputed from the sums, with numerator and denominator summed only over the markets where both exist for that variant (averaging per-market ratios would be wrong). The file's own `conversion_rate`, `aov` and `revenue_per_visitor` rows are ignored only when their inputs exist. If the inputs are absent, the file's own rows are used, weighted by the metric's own denominator (sessions, or purchases for AOV) when the test has it, else by the other counter, else a plain mean over the markets. Derived metrics are also listed when only their inputs exist. If the denominator is 0 or missing, the value is shown as unavailable.
 - Upsell take rate, subscription rate and first rebill refund rate are averaged over markets weighted by purchases. This is an assumption: the file does not say what population each rate refers to, and purchases is the closest fit. Markets without a purchases value are skipped.
 - Delta versus Control: relative change = (variant - control) / control, in percent. For rates the change in percentage points is shown too. No delta is shown when Control is 0 or missing. Labels are Better/Worse for metrics with a direction (refund rate: lower is better) and Up/Down for neutral ones.
 
@@ -106,7 +106,9 @@ The test is on conversion rate: a pooled two-proportion z-test of purchases out 
 - Winner: significant, and both revenue per visitor and conversion are up.
 - Worse: significant, and both are down.
 - No clear difference: p >= 0.05, or the two metrics move in opposite directions (the text says "Mixed result, no winner").
-- Cannot compute: missing or zero sessions, purchases or revenue for the selected markets.
+- Cannot compute: missing or zero sessions, a zero Control revenue or conversion, no data for a variant in the compared markets, or, when the file has no `sessions`, `purchases` or `revenue` rows for the test, `<Variant>: no verdict: the file has no <missing metrics> rows for this test.`
+
+The verdict uses the same paired-market totals as the table, so the two cannot disagree.
 
 Limits: only conversion is tested, revenue per visitor is not (it would need per-visitor variance, which the data does not contain). There is no multiple-comparison correction when several variants are compared, and no sample-size or run-length check. Treat the verdict as indicative, not as a decision rule.
 
@@ -136,7 +138,7 @@ Stack: React 19, TypeScript, Vite, Papa Parse (CSV), dnd-kit (drag and drop), Ra
 
 ## Testing and quality
 
-`npm test` runs 314 tests in 12 files (Vitest, Testing Library, jsdom). They cover CSV parsing and its errors, upload validation, the metric registry, aggregation and deltas, number formatting, the z-test and the verdict wording, saved-layout logic, theme handling, and the UI (dashboard, filters, table, conclusion block, upload, layout dialog, about page). Checks run before delivery: `npm run build` (includes the type check), `npx oxlint --deny-warnings`, and the test suite.
+`npm test` runs 383 tests in 12 files (Vitest, Testing Library, jsdom). They cover CSV parsing and its errors, upload validation, the metric registry, aggregation and deltas, number formatting, the z-test and the verdict wording, saved-layout logic, theme handling, and the UI (dashboard, filters, table, conclusion block, upload, layout dialog, about page). Checks run before delivery: `npm run build` (includes the type check), `npx oxlint --deny-warnings`, and the test suite.
 
 ## How this was built
 
@@ -144,14 +146,15 @@ The app was built with Claude Code using a spec-driven workflow. Each feature we
 
 ## Known limitations
 
-- Market alignment: if a variant lacks a market that Control has, each side is summed over the selected markets it has. There is no per-market alignment, so the comparison can mix different market sets. Check the market filters when a variant has gaps.
+- Effective markets: only markets present in every variant of the test are compared (a note lists the excluded ones); if no selected market is present in every variant, the page says there is nothing to compare.
+- A `#` line inside a quoted multi-line field (for example in `notes`) is treated as a comment, and a quoted newline shifts the reported line numbers after it.
 - Large files are parsed synchronously on the main thread. A file near the 50 MB limit can freeze the page for a moment (no web worker, no streaming).
 - The bundled CSV name is fixed in code. Uploaded data lives in memory only and is lost on reload.
 - The page is designed for desktop. Mobile layout is not a goal.
 - In the light theme, some decorative borders have lower contrast than the 3:1 guideline for UI components. Text and status colours were checked.
 - Significance covers conversion only (see above), and unknown rate metrics are always weighted by purchases.
 
-Roadmap: a Web Worker for parsing large files, per-market alignment warnings, a weight setting for new rate metrics, a test for revenue per visitor, and a multiple-comparison correction.
+Roadmap: a Web Worker for parsing large files, a weight setting for new rate metrics, a test for revenue per visitor, and a multiple-comparison correction.
 
 ## Author
 

@@ -103,7 +103,7 @@ function App() {
         : 'bundled'
 
   return (
-    <main className="app">
+    <>
       <header className="app-header">
         <div className="app-title-row">
           <h1>OrgBoard A/B Dashboard</h1>
@@ -115,73 +115,75 @@ function App() {
           </div>
         </div>
       </header>
-      {showAbout ? (
-        <AboutPage />
-      ) : (
-        <>
-          <div className="app-intro">
-            <p className="app-subtitle">Compare test variants by market and metric.</p>
-            <div className="app-tools">
-              <UploadControl onFiles={handleFiles} inputRef={uploadInputRef} />
-              {fileName !== null && (
-                <span className="file-chip" title={fileName}>
-                  <span className="file-chip__name">{fileName}</span>
-                  <Tip text="Remove the uploaded file and go back to the example data.">
-                    <button
-                      type="button"
-                      className="file-chip__close"
-                      aria-label="Remove uploaded file and return to sample data"
-                      onClick={handleRemove}
-                    >
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  </Tip>
-                </span>
+      <main className="app">
+        {showAbout ? (
+          <AboutPage />
+        ) : (
+          <>
+            <div className="app-intro">
+              <p className="app-subtitle">Compare test variants by market and metric.</p>
+              <div className="app-tools">
+                <UploadControl onFiles={handleFiles} inputRef={uploadInputRef} />
+                {fileName !== null && (
+                  <span className="file-chip" title={fileName}>
+                    <span className="file-chip__name">{fileName}</span>
+                    <Tip text="Remove the uploaded file and go back to the example data.">
+                      <button
+                        type="button"
+                        className="file-chip__close"
+                        aria-label="Remove uploaded file and return to sample data"
+                        onClick={handleRemove}
+                      >
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    </Tip>
+                  </span>
+                )}
+              </div>
+              {sampleHint !== null && (
+                <p className="sample-hint">
+                  Until you upload your own file, the dashboard shows{' '}
+                  {sampleHint === 'example' ? (
+                    <Tip text="Open the source file in a new tab.">
+                      <a
+                        className="sample-hint__link"
+                        href="https://drive.google.com/file/d/1UdHrMXWLSRPs6YE9f7pdg8ISymGvMR9u/view"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        example data
+                      </a>
+                    </Tip>
+                  ) : (
+                    'the bundled sample data'
+                  )}
+                  .
+                </p>
               )}
             </div>
-            {sampleHint !== null && (
-              <p className="sample-hint">
-                Until you upload your own file, the dashboard shows{' '}
-                {sampleHint === 'example' ? (
-                  <Tip text="Open the source file in a new tab.">
-                    <a
-                      className="sample-hint__link"
-                      href="https://drive.google.com/file/d/1UdHrMXWLSRPs6YE9f7pdg8ISymGvMR9u/view"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      example data
-                    </a>
-                  </Tip>
-                ) : (
-                  'the bundled sample data'
-                )}
-                .
+            {message !== null && (
+              <p role="alert" className="alert">
+                <span className="alert__text">{message}</span>
+                <button
+                  type="button"
+                  className="alert__dismiss"
+                  aria-label="Dismiss message"
+                  onClick={dismiss}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
               </p>
             )}
-          </div>
-          {message !== null && (
-            <p role="alert" className="alert">
-              <span className="alert__text">{message}</span>
-              <button
-                type="button"
-                className="alert__dismiss"
-                aria-label="Dismiss message"
-                onClick={dismiss}
-              >
-                <span aria-hidden="true">×</span>
-              </button>
-            </p>
-          )}
-          {reading ? (
-            <p className="status">Reading file...</p>
-          ) : sampleLoading ? (
-            <p className="status">Loading data...</p>
-          ) : null}
-          {rows !== null && <Dashboard key={version} rows={rows} />}
-        </>
-      )}
-    </main>
+            {reading ? (
+              <p className="status">Reading file...</p>
+            ) : sampleLoading ? (
+              <p className="status">Loading data...</p>
+            ) : null}
+            {rows !== null && <Dashboard key={version} rows={rows} />}
+          </>
+        )}
+      </main>
+    </>
   )
 }
 

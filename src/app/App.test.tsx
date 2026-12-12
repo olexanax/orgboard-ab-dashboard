@@ -969,3 +969,68 @@ const UPLOAD_CSV_ABOUT = [
   'EXAMPLE,T9,Test nine,Control,US,2026-02-01,2026-02-28,bounce_rate,0.4,rate',
   'EXAMPLE,T9,Test nine,Variant A,US,2026-02-01,2026-02-28,bounce_rate,0.5,rate',
 ].join('\n')
+
+describe('App page landmarks', () => {
+  const TOGGLE = /Switch to (dark|light) theme/
+
+  async function renderAt(hash: string) {
+    window.location.hash = hash
+    stubFetch({ ok: true, status: 200, text: CSV })
+    render(<App />)
+    if (hash === '') await screen.findByRole('tab', { name: 'T1' })
+    else await screen.findByRole('region', { name: 'About the author' })
+  }
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    window.location.hash = ''
+    document.documentElement.removeAttribute('data-theme')
+    document.documentElement.style.colorScheme = ''
+  })
+
+  function expectBanner() {
+    const banner = screen.getByRole('banner')
+    const main = screen.getByRole('main')
+    expect(screen.getAllByRole('banner')).toHaveLength(1)
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+    expect(
+      within(banner).getByRole('heading', { level: 1, name: 'OrgBoard A/B Dashboard' }),
+    ).toBeInTheDocument()
+    expect(within(banner).getByRole('link', { name: 'A note from me' })).toBeInTheDocument()
+    expect(within(banner).getByRole('button', { name: TOGGLE })).toBeInTheDocument()
+    expect(within(main).queryByRole('heading', { level: 1 })).toBeNull()
+    expect(banner.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(banner.contains(main)).toBe(false)
+    return { banner, main }
+  }
+
+  it('has one banner with the title, note link and theme toggle, outside the single main', async () => {
+    await renderAt('')
+    expectBanner()
+  })
+
+  it('keeps the subtitle, upload control and tabs in main and out of the header', async () => {
+    await renderAt('')
+    const { banner, main } = expectBanner()
+
+    for (const el of [
+      screen.getByText('Compare test variants by market and metric.'),
+      screen.getByLabelText(/upload/i),
+      screen.getByRole('tab', { name: 'T1' }),
+    ]) {
+      expect(main).toContainElement(el)
+      expect(banner).not.toContainElement(el)
+    }
+  })
+
+  it('keeps the banner on the about route with the about content inside main', async () => {
+    await renderAt('#/about')
+    const { banner, main } = expectBanner()
+
+    const about = screen.getByRole('region', { name: 'About the author' })
+    expect(main).toContainElement(about)
+    expect(banner).not.toContainElement(about)
+  })
+})

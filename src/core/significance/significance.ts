@@ -24,7 +24,9 @@ function erfc(x: number): number {
                       (-0.18628806 +
                         t *
                           (0.27886807 +
-                            t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))),
+                            t *
+                              (-1.13520398 +
+                                t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))),
     )
   return x >= 0 ? ans : 2 - ans
 }
@@ -64,8 +66,40 @@ function formatPClause(p: number): string {
   return p < 0.001 ? 'p < 0.001' : `p = ${formatP(p)}`
 }
 
-function cannotCompute(variant: string): string {
-  return `${variant}: cannot compute a result for the selected markets (missing or zero sessions, purchases, or revenue).`
+export type VerdictKind =
+  'winner' | 'worse' | 'not-significant' | 'mixed' | 'cannot-compute' | 'message'
+
+export interface ConclusionLine {
+  kind: VerdictKind
+  variant: string | null
+  text: string
+  stats: string | null
+}
+
+/** The status pill word for a line kind; messages have no pill. */
+export function verdictPill(kind: VerdictKind): string | null {
+  switch (kind) {
+    case 'winner':
+      return 'Winner'
+    case 'worse':
+      return 'Worse'
+    case 'not-significant':
+    case 'mixed':
+      return 'No clear difference'
+    case 'cannot-compute':
+      return 'Cannot compute'
+    default:
+      return null
+  }
+}
+
+function cannotCompute(variant: string): ConclusionLine {
+  return {
+    kind: 'cannot-compute',
+    variant,
+    text: `${variant}: cannot compute a result for the selected markets (missing or zero sessions, purchases, or revenue).`,
+    stats: null,
+  }
 }
 
 function relativeOf(delta: Delta): number {
@@ -77,7 +111,7 @@ function variantLine(
   test: string,
   variant: string,
   markets: ReadonlySet<string>,
-): string {
+): ConclusionLine {
   const get = (v: string, metric: string) => aggregate(rows, test, v, markets, metric)
   const cSessions = get('Control', 'sessions')
   const cPurchases = get('Control', 'purchases')
@@ -111,19 +145,35 @@ function variantLine(
   const cr = formatDelta(crDelta, 'integer')
   const rpvChange = relativeOf(rpvDelta)
   const crChange = relativeOf(crDelta)
-  const mixed = `${variant}: ${rpv} revenue per visitor but conversion ${cr}. Mixed result, no winner.`
+  const mixed: ConclusionLine = {
+    kind: 'mixed',
+    variant,
+    text: `${variant}: ${rpv} revenue per visitor but conversion ${cr}. Mixed result, no winner.`,
+    stats: null,
+  }
 
   if ((rpvChange > 0 && crChange < 0) || (rpvChange < 0 && crChange > 0)) return mixed
 
   const stats = `(z = ${formatZ(stat.z)}, ${formatPClause(stat.p)})`
+  const lead = `${variant}: ${rpv} revenue per visitor; conversion ${cr}.`
   if (stat.p >= 0.05) {
-    return `${variant}: ${rpv} revenue per visitor; conversion ${cr}, not statistically significant ${stats}. Not yet significant, no winner.`
+    return {
+      kind: 'not-significant',
+      variant,
+      text: `${lead} Not yet significant, no winner.`,
+      stats,
+    }
   }
   if (rpvChange > 0 && crChange > 0) {
-    return `${variant}: ${rpv} revenue per visitor; conversion ${cr}, statistically significant ${stats}. Winner: ${variant}.`
+    return { kind: 'winner', variant, text: `${lead} Winner: ${variant}.`, stats }
   }
   if (rpvChange < 0 && crChange < 0) {
-    return `${variant}: ${rpv} revenue per visitor; conversion ${cr}, statistically significant ${stats}. Clearly worse than Control; Control is ahead.`
+    return {
+      kind: 'worse',
+      variant,
+      text: `${lead} Clearly worse than Control; Control is ahead.`,
+      stats,
+    }
   }
   // Significant with one change exactly 0: no AC-9 case matches, so claim no winner.
   return mixed
@@ -134,12 +184,23 @@ export function conclusionLines(
   rows: DataRow[],
   test: string,
   markets: ReadonlySet<string>,
-): string[] {
+): ConclusionLine[] {
   const variants = listVariants(rows, test)
   if (!variants.includes('Control')) {
-    return ['No Control variant in this test, so no conclusion can be drawn.']
+    return [
+      {
+        kind: 'message',
+        variant: null,
+        text: 'No Control variant in this test, so no conclusion can be drawn.',
+        stats: null,
+      },
+    ]
   }
   const others = variants.filter((v) => v !== 'Control')
-  if (others.length === 0) return ['No variants to compare with Control.']
+  if (others.length === 0) {
+    return [
+      { kind: 'message', variant: null, text: 'No variants to compare with Control.', stats: null },
+    ]
+  }
   return others.map((v) => variantLine(rows, test, v, markets))
 }

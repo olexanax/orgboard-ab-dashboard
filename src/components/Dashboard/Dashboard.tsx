@@ -122,26 +122,28 @@ export function Dashboard({ rows }: DashboardProps) {
   return (
     <section className="dashboard">
       <TestTabs tests={tests} selected={test} onSelect={selectTest} />
-      <MarketChips
-        markets={markets}
-        selected={selected}
-        onToggle={toggleMarket}
-        onToggleAll={toggleAll}
-      />
-      <div className="view-toolbar">
-        <EditLayoutDialog
-          open={layoutOpen}
-          onOpenChange={setLayoutOpen}
-          columns={columns}
-          pinned={display.pinned}
-          unpinned={display.unpinned}
-          labels={labels}
-          resetDisabled={resetDisabled}
-          onReset={resetView}
-          onTogglePin={pinRow}
-          onReorderColumn={reorderVariant}
-          onReorderRow={reorderMetric}
+      <div className="filters-row">
+        <MarketChips
+          markets={markets}
+          selected={selected}
+          onToggle={toggleMarket}
+          onToggleAll={toggleAll}
         />
+        <div className="view-toolbar">
+          <EditLayoutDialog
+            open={layoutOpen}
+            onOpenChange={setLayoutOpen}
+            columns={columns}
+            pinned={display.pinned}
+            unpinned={display.unpinned}
+            labels={labels}
+            resetDisabled={resetDisabled}
+            onReset={resetView}
+            onTogglePin={pinRow}
+            onReorderColumn={reorderVariant}
+            onReorderRow={reorderMetric}
+          />
+        </div>
       </div>
       {selected.size === 0 ? (
         <p className="empty-selection">Select at least one market.</p>

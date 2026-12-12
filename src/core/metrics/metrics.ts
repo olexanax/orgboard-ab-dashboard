@@ -36,7 +36,12 @@ export const KNOWN_METRIC_ORDER = [
 
 export const METRICS: Record<string, MetricConfig> = {
   sessions: { label: 'Sessions', format: 'integer', direction: 'neutral', aggregation: 'sum' },
-  add_to_cart: { label: 'Add to cart', format: 'integer', direction: 'neutral', aggregation: 'sum' },
+  add_to_cart: {
+    label: 'Add to cart',
+    format: 'integer',
+    direction: 'neutral',
+    aggregation: 'sum',
+  },
   checkout_started: {
     label: 'Checkout started',
     format: 'integer',
@@ -92,18 +97,31 @@ export const METRICS: Record<string, MetricConfig> = {
   },
 }
 
+/** Readable label for an unknown metric: underscore runs become one space, first letter uppercased. */
+export function humanizeMetricName(raw: string): string {
+  const words = raw.split(/_+/).filter((part) => part !== '')
+  if (words.length === 0) return raw
+  const text = words.join(' ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 /** Config for a metric; unknown metrics fall back by value_format (rate -> weighted by purchases, else summed). */
 export function getMetricConfig(metric: string, valueFormat: ValueFormat): MetricConfig {
   const known = Object.hasOwn(METRICS, metric) ? METRICS[metric] : undefined
   if (known) return known
   if (valueFormat === 'rate') {
     return {
-      label: metric,
+      label: humanizeMetricName(metric),
       format: valueFormat,
       direction: 'neutral',
       aggregation: 'weighted',
       weight: 'purchases',
     }
   }
-  return { label: metric, format: valueFormat, direction: 'neutral', aggregation: 'sum' }
+  return {
+    label: humanizeMetricName(metric),
+    format: valueFormat,
+    direction: 'neutral',
+    aggregation: 'sum',
+  }
 }

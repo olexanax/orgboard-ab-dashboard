@@ -7,9 +7,7 @@ function fail(error: string): ParseResult {
   return { ok: false, error }
 }
 
-export async function readUpload(
-  files: readonly File[],
-): Promise<ParseResult | null> {
+export async function readUpload(files: readonly File[]): Promise<ParseResult | null> {
   if (files.length === 0) return null
   if (files.some((file) => !/\.csv$/i.test(file.name))) {
     return fail('Please choose a .csv file.')
@@ -26,4 +24,8 @@ export async function readUpload(
     return fail('Could not read the file.')
   }
   return parseCsv(text)
+}
+
+export function rejectionMessage(fileNames: readonly string[], error: string): string {
+  return fileNames.length === 1 ? `${fileNames[0]} was not loaded: ${error}` : error
 }

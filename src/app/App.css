@@ -178,6 +178,29 @@
   border-radius: 6px;
   background: var(--danger-bg);
   color: var(--danger);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.alert__text {
+  flex: 1;
+}
+
+.alert__dismiss {
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.alert__dismiss:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .conclusion {
@@ -314,6 +337,35 @@
   line-height: 1.45;
 }
 
+.conclusion__pill {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.conclusion__pill--good {
+  color: var(--pill-good-text);
+  background: var(--pill-good-bg);
+}
+
+.conclusion__pill--bad {
+  color: var(--pill-bad-text);
+  background: var(--pill-bad-bg);
+}
+
+.conclusion__pill--neutral {
+  color: var(--pill-neutral-text);
+  background: var(--pill-neutral-bg);
+}
+
+.conclusion__stats {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-soft);
+}
+
 .conclusion__caveats {
   margin: 12px 0 0;
   padding: 10px 0 0 18px;
@@ -343,9 +395,9 @@
 }
 
 .sample-hint {
-  margin: 6px 0 0;
+  margin: 2px 0 16px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
@@ -371,6 +423,10 @@
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
+}
+
+.app-tools:has(+ .sample-hint) {
+  margin-bottom: 0;
 }
 
 .drop-zone {
@@ -487,7 +543,21 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
-  margin: 0.5rem 0;
+  margin: 0 0 0 auto;
+}
+
+.filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.table-footnote {
+  margin: -8px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
 }
 
 .view-toolbar button {
@@ -653,7 +723,12 @@
 
 /* theme toggle */
 .theme-toggle {
-  padding: 0.25rem 0.625rem;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--surface);

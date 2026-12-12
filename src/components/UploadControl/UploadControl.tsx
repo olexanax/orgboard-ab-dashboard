@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import type { ChangeEvent, DragEvent } from 'react'
+import type { ChangeEvent, DragEvent, Ref } from 'react'
 import { Tip } from '@/components/Tip'
 
 interface UploadControlProps {
   onFiles: (files: File[]) => void
+  inputRef?: Ref<HTMLInputElement>
 }
 
-export function UploadControl({ onFiles }: UploadControlProps) {
+export function UploadControl({ onFiles, inputRef }: UploadControlProps) {
   const [dragging, setDragging] = useState(false)
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
@@ -45,6 +46,7 @@ export function UploadControl({ onFiles }: UploadControlProps) {
         <label className="upload-button">
           Upload CSV
           <input
+            ref={inputRef}
             type="file"
             accept=".csv,text/csv"
             className="visually-hidden"

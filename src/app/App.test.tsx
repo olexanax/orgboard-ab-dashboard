@@ -101,7 +101,7 @@ describe('App', () => {
     expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'T1' })).not.toBeInTheDocument()
     expect(screen.queryByText('Reading file...')).not.toBeInTheDocument()
-    expect(screen.getByRole('rowheader', { name: 'bounce_rate' })).toHaveTextContent('bounce_rate')
+    expect(screen.getByRole('rowheader', { name: 'Bounce rate' })).toHaveTextContent('Bounce rate')
     expect(screen.getByText('<b>x</b>.csv')).toBeInTheDocument()
     expect(document.querySelector('b')).toBeNull()
     expect(screen.queryByText(/Until you upload your own file/)).not.toBeInTheDocument()
@@ -201,6 +201,134 @@ describe('App', () => {
       await screen.findByRole('tab', { name: 'T9' })
       expect(hint()).toBeNull()
       expect(screen.queryByText(/Until you upload/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('rejected upload message', () => {
+    const NO_METRIC_CSV =
+      HEADER.replace(',metric', '') + '\nEXAMPLE,T9,Test nine,Control,US,a,b,0.4,rate'
+
+    async function renderWithUpload() {
+      const user = userEvent.setup({ applyAccept: false })
+      stubFetch({ ok: true, status: 200, text: CSV })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+      await user.upload(
+        screen.getByLabelText('Upload CSV'),
+        new File([UPLOAD_CSV], 'mine.csv', { type: 'text/csv' }),
+      )
+      await screen.findByRole('tab', { name: 'T9' })
+      return user
+    }
+
+    it('a rejected upload names the file and keeps data and chip', async () => {
+      const user = await renderWithUpload()
+      await user.upload(
+        screen.getByLabelText('Upload CSV'),
+        new File(['hello'], 'x.txt', { type: 'text/plain' }),
+      )
+      const alert = await screen.findByRole('alert')
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      expect(alert.querySelector('.alert__text')).toHaveTextContent(
+        /^x\.txt was not loaded: Please choose a \.csv file\.$/,
+      )
+      expect(screen.getByRole('tab', { name: 'T9' })).toBeInTheDocument()
+      expect(screen.getByText('mine.csv')).toBeInTheDocument()
+    })
+
+    it.each([
+      ['a.txt', 'text/plain', 'hello', 'Please choose a .csv file.'],
+      ['empty.csv', 'text/csv', '', 'The data file is empty.'],
+      ['nometric.csv', 'text/csv', NO_METRIC_CSV, 'Missing required column(s): metric.'],
+    ])('keeps the reason text for %s', async (name, type, content, reason) => {
+      const user = userEvent.setup({ applyAccept: false })
+      stubFetch({ ok: true, status: 200, text: CSV })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+      await user.upload(screen.getByLabelText('Upload CSV'), new File([content], name, { type }))
+      const alert = await screen.findByRole('alert')
+      expect(alert.querySelector('.alert__text')?.textContent).toBe(
+        `${name} was not loaded: ${reason}`,
+      )
+    })
+
+    it('keeps the size reason for a file over 50 MB', async () => {
+      const user = userEvent.setup({ applyAccept: false })
+      stubFetch({ ok: true, status: 200, text: CSV })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+      const big = new File(['x'], 'big.csv', { type: 'text/csv' })
+      Object.defineProperty(big, 'size', { value: 50 * 1024 * 1024 + 1 })
+      await user.upload(screen.getByLabelText('Upload CSV'), big)
+      const alert = await screen.findByRole('alert')
+      expect(alert.querySelector('.alert__text')?.textContent).toBe(
+        'big.csv was not loaded: The file is too large (maximum 50 MB).',
+      )
+    })
+
+    it('two files dropped keep the single-file text without a file name', async () => {
+      stubFetch({ ok: true, status: 200, text: CSV })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+      const zone = screen.getByText('Upload CSV').closest('.drop-zone')
+      if (!(zone instanceof HTMLElement)) throw new Error('drop zone not found')
+      const csv = (name: string) => new File([UPLOAD_CSV], name, { type: 'text/csv' })
+      fireEvent.drop(zone, { dataTransfer: { files: [csv('a.csv'), csv('b.csv')] } })
+      const alert = await screen.findByRole('alert')
+      expect(alert.querySelector('.alert__text')?.textContent).toBe(
+        'Please drop a single CSV file.',
+      )
+    })
+
+    it('Dismiss message hides the alert and focuses Upload CSV', async () => {
+      const user = userEvent.setup({ applyAccept: false })
+      stubFetch({ ok: true, status: 200, text: CSV })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+      await user.upload(
+        screen.getByLabelText('Upload CSV'),
+        new File(['hello'], 'x.txt', { type: 'text/plain' }),
+      )
+      await screen.findByRole('alert')
+      await user.click(screen.getByRole('button', { name: 'Dismiss message' }))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Upload CSV')).toHaveFocus()
+    })
+
+    it('removing the file focuses Upload CSV', async () => {
+      const user = await renderWithUpload()
+      await user.click(
+        screen.getByRole('button', { name: 'Remove uploaded file and return to sample data' }),
+      )
+      expect(screen.getByLabelText('Upload CSV')).toHaveFocus()
+      expect(document.body).not.toHaveFocus()
+    })
+
+    it('a new rejection replaces the alert', async () => {
+      const user = userEvent.setup({ applyAccept: false })
+      stubFetch({ ok: true, status: 200, text: CSV })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+      const input = screen.getByLabelText('Upload CSV')
+      await user.upload(input, new File(['hello'], 'one.txt', { type: 'text/plain' }))
+      await screen.findByText(/one\.txt was not loaded/)
+      await user.upload(input, new File(['hello'], 'two.txt', { type: 'text/plain' }))
+      await screen.findByText(/two\.txt was not loaded/)
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      expect(screen.queryByText(/one\.txt/)).not.toBeInTheDocument()
+    })
+
+    it('a valid upload clears the alert', async () => {
+      const user = userEvent.setup({ applyAccept: false })
+      stubFetch({ ok: true, status: 200, text: CSV })
+      render(<App />)
+      await screen.findByRole('tab', { name: 'T1' })
+      const input = screen.getByLabelText('Upload CSV')
+      await user.upload(input, new File(['hello'], 'one.txt', { type: 'text/plain' }))
+      await screen.findByRole('alert')
+      await user.upload(input, new File([UPLOAD_CSV], 'ok.csv', { type: 'text/csv' }))
+      await screen.findByRole('tab', { name: 'T9' })
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
   })
 
@@ -492,7 +620,11 @@ describe('App theme', () => {
 
     const toggle = screen.getByRole('button', { name: TO_DARK })
     expect(root.dataset.theme).toBe('light')
-    expect(toggle.querySelector('span')).toHaveAttribute('aria-hidden', 'true')
+    const icon = toggle.querySelector('svg')
+    expect(icon).toHaveAttribute('aria-hidden', 'true')
+    expect(icon).toHaveAttribute('focusable', 'false')
+    expect(toggle.querySelector('title')).toBeNull()
+    expect(toggle.textContent).toBe('')
     act(() => toggle.focus())
     expect(await screen.findByRole('tooltip')).toHaveTextContent(TO_DARK)
 

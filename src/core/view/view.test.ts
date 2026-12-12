@@ -22,6 +22,7 @@ import {
   togglePin,
   type RowPrefs,
 } from './view.ts'
+import type { ConclusionLine } from '@/core/significance'
 
 // Registered in this file, so it runs before the global localStorage.clear() of src/test/setup.ts
 // and the global clear never meets a stubbed or throwing storage.
@@ -249,14 +250,20 @@ describe('isDefaultView', () => {
 })
 
 describe('conclusionSummary', () => {
-  const win = (v: string) => `${v}: sessions up. Winner: ${v}.`
+  const line = (kind: ConclusionLine['kind'], v: string): ConclusionLine => ({
+    kind,
+    variant: v,
+    text: `${v}: text`,
+    stats: null,
+  })
+  const win = (v: string) => line('winner', v)
   it('names the single winner', () => {
-    expect(conclusionSummary(['Control', 'V1', 'V2'], [win('V1'), 'V2: no clear difference.'])).toBe(
-      '2 variants compared with Control. Winner: V1',
-    )
+    expect(
+      conclusionSummary(['Control', 'V1', 'V2'], [win('V1'), line('not-significant', 'V2')]),
+    ).toBe('2 variants compared with Control. Winner: V1')
   })
   it('has no suffix without a winner and uses the singular', () => {
-    expect(conclusionSummary(['Control', 'V1'], ['V1: no clear difference.'])).toBe(
+    expect(conclusionSummary(['Control', 'V1'], [line('not-significant', 'V1')])).toBe(
       '1 variant compared with Control',
     )
   })
@@ -264,6 +271,19 @@ describe('conclusionSummary', () => {
     expect(conclusionSummary(['Control', 'V1', 'V2'], [win('V1'), win('V2')])).toBe(
       '2 variants compared with Control',
     )
+  })
+  it('conclusionSummary reads winners from kind, not from the text', () => {
+    const wordy = { ...line('mixed', 'V1'), text: 'V1: sessions up. Winner: V1.' }
+    expect(conclusionSummary(['Control', 'V1'], [wordy])).toBe('1 variant compared with Control')
+    const quiet = { ...line('winner', 'V1'), text: 'V1: nothing to see.' }
+    expect(conclusionSummary(['Control', 'V1'], [quiet])).toBe(
+      '1 variant compared with Control. Winner: V1',
+    )
+    for (const kind of ['worse', 'mixed', 'cannot-compute'] as const) {
+      expect(conclusionSummary(['Control', 'V1'], [line(kind, 'V1')])).toBe(
+        '1 variant compared with Control',
+      )
+    }
   })
   it('reads No comparison available without Control or with only Control', () => {
     expect(conclusionSummary(['V1', 'V2'], [])).toBe('No comparison available')

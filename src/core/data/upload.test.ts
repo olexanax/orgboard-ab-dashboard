@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import { MAX_UPLOAD_BYTES, readUpload } from './upload.ts'
+import { MAX_UPLOAD_BYTES, readUpload, rejectionMessage } from './upload.ts'
 
 const HEADER =
   'dataset_label,test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format'
@@ -154,5 +154,31 @@ describe('readUpload', () => {
       ok: false,
       error: 'Could not read the file.',
     })
+  })
+})
+
+describe('rejectionMessage', () => {
+  it('rejectionMessage names a single file', () => {
+    expect(rejectionMessage(['x.txt'], 'Please choose a .csv file.')).toBe(
+      'x.txt was not loaded: Please choose a .csv file.',
+    )
+  })
+
+  it('keeps the multi-file text', () => {
+    expect(rejectionMessage(['a.csv', 'b.csv'], 'Please drop a single CSV file.')).toBe(
+      'Please drop a single CSV file.',
+    )
+  })
+
+  it('keeps the reason unchanged when there are no file names', () => {
+    expect(rejectionMessage([], 'Could not load the data file (404).')).toBe(
+      'Could not load the data file (404).',
+    )
+  })
+
+  it('returns a file name with markup as plain text', () => {
+    expect(rejectionMessage(['<b>x</b>.csv'], 'The data file is empty.')).toBe(
+      '<b>x</b>.csv was not loaded: The data file is empty.',
+    )
   })
 })

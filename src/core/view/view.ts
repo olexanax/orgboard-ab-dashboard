@@ -1,3 +1,5 @@
+import type { ConclusionLine } from '@/core/significance'
+
 export const CONCLUSION_KEY = 'ab-dashboard:v1:conclusion'
 export const ROWS_KEY = 'ab-dashboard:v1:rows'
 
@@ -226,13 +228,14 @@ export function isDefaultView(s: {
   )
 }
 
-export function conclusionSummary(variants: readonly string[], lines: readonly string[]): string {
+export function conclusionSummary(
+  variants: readonly string[],
+  lines: readonly ConclusionLine[],
+): string {
   const others = variants.filter((v) => v !== 'Control')
   if (!variants.includes('Control') || others.length === 0) return 'No comparison available'
   const n = others.length
   const base = `${n} ${n === 1 ? 'variant' : 'variants'} compared with Control`
-  const winners = lines
-    .map((line) => / Winner: (.+)\.$/.exec(line))
-    .filter((m): m is RegExpExecArray => m !== null)
-  return winners.length === 1 ? `${base}. Winner: ${winners[0][1]}` : base
+  const winners = lines.filter((line) => line.kind === 'winner')
+  return winners.length === 1 ? `${base}. Winner: ${winners[0].variant}` : base
 }

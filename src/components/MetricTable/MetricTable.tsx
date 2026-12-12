@@ -19,44 +19,49 @@ interface MetricTableProps {
 
 export function MetricTable({ rows, test, markets, columns, pinned, unpinned }: MetricTableProps) {
   const hasControl = columns.includes('Control')
+  const body = [...pinned, ...unpinned].map((metric) => {
+    const format = metricFormat(rows, test, metric)
+    const config = getMetricConfig(metric, format)
+    const control = hasControl ? aggregate(rows, test, 'Control', markets, metric) : null
+    const cells = columns.map((variant) => {
+      const value = aggregate(rows, test, variant, markets, metric)
+      const showDelta = hasControl && variant !== 'Control'
+      const delta = showDelta ? computeDelta(control, value, format, config.direction) : null
+      return { variant, value, delta, deltaText: delta ? formatDelta(delta, format) : null }
+    })
+    return { metric, format, config, cells }
+  })
+  const hasPp = body.some((row) => row.cells.some((cell) => cell.deltaText?.includes('pp')))
 
   return (
-    <div className="table-wrap">
-      <table className="metric-table" aria-label={`Metrics by variant for ${test}`}>
-        <caption className="visually-hidden">Metrics by variant for {test}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Metric</th>
-            {columns.map((variant) => (
-              <th key={variant} scope="col">
-                {variant}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {[...pinned, ...unpinned].map((metric) => {
-            const isPinned = pinned.includes(metric)
-            const format = metricFormat(rows, test, metric)
-            const config = getMetricConfig(metric, format)
-            const control = hasControl ? aggregate(rows, test, 'Control', markets, metric) : null
-            return (
-              <tr key={metric} className={isPinned ? 'metric-table__row--pinned' : undefined}>
-                <th scope="row">
-                  {isPinned && (
-                    <span className="metric-table__pin-mark" aria-hidden="true">
-                      ★
-                    </span>
-                  )}
-                  {config.label}
+    <>
+      <div className="table-wrap">
+        <table className="metric-table" aria-label={`Metrics by variant for ${test}`}>
+          <caption className="visually-hidden">Metrics by variant for {test}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Metric</th>
+              {columns.map((variant) => (
+                <th key={variant} scope="col">
+                  {variant}
                 </th>
-                {columns.map((variant) => {
-                  const value = aggregate(rows, test, variant, markets, metric)
-                  const showDelta = hasControl && variant !== 'Control'
-                  const delta = showDelta
-                    ? computeDelta(control, value, format, config.direction)
-                    : null
-                  return (
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {body.map(({ metric, format, config, cells }) => {
+              const isPinned = pinned.includes(metric)
+              return (
+                <tr key={metric} className={isPinned ? 'metric-table__row--pinned' : undefined}>
+                  <th scope="row">
+                    {isPinned && (
+                      <span className="metric-table__pin-mark" aria-hidden="true">
+                        ★
+                      </span>
+                    )}
+                    {config.label}
+                  </th>
+                  {cells.map(({ variant, value, delta, deltaText }) => (
                     <td key={variant}>
                       <span className="metric-table__value">{formatValue(value, format)}</span>
                       {delta && (
@@ -68,7 +73,7 @@ export function MetricTable({ rows, test, markets, columns, pinned, unpinned }: 
                               {delta.up ? '▲' : '▼'}
                             </span>
                           )}
-                          <span className="delta__text">{formatDelta(delta, format)}</span>
+                          <span className="delta__text">{deltaText}</span>
                           {delta.kind === 'change' && (
                             <span className="delta__label">{delta.label}</span>
                           )}
@@ -76,13 +81,14 @@ export function MetricTable({ rows, test, markets, columns, pinned, unpinned }: 
                         </span>
                       )}
                     </td>
-                  )
-                })}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {hasPp && <p className="table-footnote">pp = percentage points</p>}
+    </>
   )
 }

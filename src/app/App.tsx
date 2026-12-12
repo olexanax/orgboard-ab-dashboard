@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dashboard, ThemeToggle, Tip, UploadControl } from '@/components'
-import { loadData, readUpload } from '@/core/data'
+import { loadData, readUpload, rejectionMessage } from '@/core/data'
 import type { DataRow } from '@/core/types'
 import './App.css'
 
@@ -13,6 +13,7 @@ function App() {
   const [sampleLoading, setSampleLoading] = useState(true)
   const sampleToken = useRef(0)
   const readToken = useRef(0)
+  const uploadInputRef = useRef<HTMLInputElement>(null)
 
   const startSampleLoad = useCallback(() => {
     const token = ++sampleToken.current
@@ -53,9 +54,19 @@ function App() {
         setVersion((v) => v + 1)
         setMessage(null)
       } else {
-        setMessage(r.error)
+        setMessage(
+          rejectionMessage(
+            files.map((f) => f.name),
+            r.error,
+          ),
+        )
       }
     })
+  }
+
+  function dismiss() {
+    setMessage(null)
+    uploadInputRef.current?.focus()
   }
 
   function handleRemove() {
@@ -66,6 +77,7 @@ function App() {
     setReading(false)
     setSampleLoading(true)
     startSampleLoad()
+    uploadInputRef.current?.focus()
   }
 
   const sampleHint =
@@ -84,7 +96,7 @@ function App() {
         </div>
         <p className="app-subtitle">Compare test variants by market and metric.</p>
         <div className="app-tools">
-          <UploadControl onFiles={handleFiles} />
+          <UploadControl onFiles={handleFiles} inputRef={uploadInputRef} />
           {fileName !== null && (
             <span className="file-chip" title={fileName}>
               <span className="file-chip__name">{fileName}</span>
@@ -124,7 +136,15 @@ function App() {
       </header>
       {message !== null && (
         <p role="alert" className="alert">
-          {message}
+          <span className="alert__text">{message}</span>
+          <button
+            type="button"
+            className="alert__dismiss"
+            aria-label="Dismiss message"
+            onClick={dismiss}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
         </p>
       )}
       {reading ? (

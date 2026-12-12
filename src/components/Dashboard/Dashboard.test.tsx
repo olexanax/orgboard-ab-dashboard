@@ -182,7 +182,7 @@ describe('Dashboard change display', () => {
     expect(cell).not.toHaveTextContent(/Better|Worse|Up|Down/)
   })
 
-  it('labels an unknown metric by its raw name, formats it as a percentage and never judges it', () => {
+  it('labels an unknown metric by a humanised name, formats it as a percentage and never judges it', () => {
     const rows = [
       makeRow('Control', 'bounce_rate', 0.4, 'rate'),
       makeRow('V1', 'bounce_rate', 0.5, 'rate'),
@@ -191,8 +191,8 @@ describe('Dashboard change display', () => {
       makeRow('V1', 'purchases', 10, 'integer'),
     ]
     render(<Dashboard rows={rows} />)
-    expect(screen.getByRole('rowheader', { name: 'bounce_rate' })).toBeInTheDocument()
-    const cells = cellsOf('bounce_rate')
+    expect(screen.getByRole('rowheader', { name: 'Bounce rate' })).toBeInTheDocument()
+    const cells = cellsOf('Bounce rate')
     expect(cells[variantIndex('Control')]).toHaveTextContent('40.00%')
     const v1 = cells[variantIndex('V1')]
     expect(v1).toHaveTextContent('50.00%')
@@ -208,13 +208,81 @@ const CAVEATS = [
   'Short test period and small samples: treat results as indicative.',
 ]
 
+const T1_TEXT = 'V2-FAQ: +11.0% revenue per visitor; conversion +12.3%. Winner: V2-FAQ.'
+
 function lineStartingWith(banner: HTMLElement, prefix: string): HTMLElement {
   const item = within(banner)
     .getAllByRole('listitem')
-    .find((li) => li.textContent?.startsWith(prefix))
+    .find((li) => li.querySelector('.conclusion__text')?.textContent?.startsWith(prefix))
   if (!item) throw new Error(`No banner line starts with ${prefix}`)
   return item
 }
+
+describe('Dashboard filters row and pp footnote', () => {
+  const FOOTNOTE = 'pp = percentage points'
+
+  it('puts the market chips and Edit layout in one row, with the tabs outside it', () => {
+    render(<Dashboard rows={loadSampleRows()} />)
+    const row = document.querySelector('.filters-row') as HTMLElement
+    expect(row).not.toBeNull()
+    const chip = within(row).getByRole('button', { name: 'All' })
+    const edit = within(row).getByRole('button', { name: 'Edit layout' })
+    expect(chip.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const buttons = within(row).getAllByRole('button')
+    expect(buttons[0]).toBe(chip)
+    expect(buttons[buttons.length - 1]).toBe(edit)
+    expect(within(row).queryByRole('tab')).toBeNull()
+    expect(row.contains(screen.getByRole('tablist'))).toBe(false)
+  })
+
+  it('shows the pp footnote once after the table when a pp delta is rendered', () => {
+    render(<Dashboard rows={loadSampleRows()} />)
+    expect(cellsOf('Conversion rate')[variantIndex('V2-FAQ')]).toHaveTextContent('+0.5 pp (+12.3%)')
+    expect(screen.getAllByText(FOOTNOTE)).toHaveLength(1)
+    const note = screen.getByText(FOOTNOTE)
+    const table = screen.getByRole('table', { name: /^Metrics by variant for/ })
+    expect(table.contains(note)).toBe(false)
+    const wrap = table.closest('.table-wrap') as HTMLElement
+    expect(wrap.nextElementSibling).toBe(note)
+  })
+
+  it('shows no pp footnote when no delta contains pp', () => {
+    const rows = [
+      makeRow('Control', 'purchases', 50, 'integer'),
+      makeRow('V1', 'purchases', 60, 'integer'),
+    ]
+    render(<Dashboard rows={rows} />)
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(screen.queryByText(FOOTNOTE)).not.toBeInTheDocument()
+  })
+
+  it('shows no pp footnote when no markets are selected', async () => {
+    const user = userEvent.setup()
+    render(<Dashboard rows={loadSampleRows()} />)
+    expect(screen.getByText(FOOTNOTE)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.getByText('Select at least one market.')).toBeInTheDocument()
+    expect(screen.queryByText(FOOTNOTE)).not.toBeInTheDocument()
+  })
+
+  it('the pp footnote is outside the table and not focusable', () => {
+    render(<Dashboard rows={loadSampleRows()} />)
+    const note = screen.getByText(FOOTNOTE)
+    expect(note.tagName).toBe('P')
+    expect(note.closest('table')).toBeNull()
+    expect(note).not.toHaveAttribute('tabindex')
+    expect(note.querySelector('button, a, input, select, textarea, [tabindex]')).toBeNull()
+    expect(note.closest('button, a')).toBeNull()
+  })
+
+  it('keeps the table name and delta text unchanged by the footnote', () => {
+    render(<Dashboard rows={loadSampleRows()} />)
+    const table = screen.getByRole('table', { name: 'Metrics by variant for T001-EXAMPLE' })
+    expect(table).not.toHaveTextContent(FOOTNOTE)
+    expect(table.querySelectorAll('[tabindex], a, button, input')).toHaveLength(0)
+    expect(cellsOf('Conversion rate')[variantIndex('V2-FAQ')]).toHaveTextContent('+0.5 pp (+12.3%)')
+  })
+})
 
 describe('Dashboard conclusion banner', () => {
   it('shows conclusion lines and caveats above the table and follows test and markets', async () => {
@@ -222,12 +290,7 @@ describe('Dashboard conclusion banner', () => {
     render(<Dashboard rows={loadSampleRows()} />)
 
     const banner = screen.getByRole('region', { name: 'Conclusion' })
-    const line = within(banner).getByText(
-      'V2-FAQ: +11.0% revenue per visitor; conversion +12.3%, statistically significant (z = 3.09, p = 0.002). Winner: V2-FAQ.',
-      { selector: 'li' },
-    )
-    // AC-9: each line is a single text node
-    expect(line.childNodes).toHaveLength(1)
+    expect(within(banner).getByText(T1_TEXT, { selector: '.conclusion__text' })).toBeInTheDocument()
     for (const caveat of CAVEATS) {
       expect(within(banner).getByText(caveat, { selector: 'li' })).toBeInTheDocument()
     }
@@ -273,6 +336,80 @@ describe('Dashboard conclusion banner', () => {
     for (const caveat of CAVEATS) {
       expect(within(banner).getByText(caveat, { selector: 'li' })).toBeInTheDocument()
     }
+    // a message line is a single text node with no pill
+    const message = within(banner).getByText(
+      'No Control variant in this test, so no conclusion can be drawn.',
+      { selector: 'li' },
+    )
+    expect(message.childNodes).toHaveLength(1)
+    expect(banner.querySelector('.conclusion__pill')).toBeNull()
+  })
+
+  it('each variant line starts with its status pill', async () => {
+    const user = userEvent.setup()
+    render(<Dashboard rows={loadSampleRows()} />)
+    const banner = screen.getByRole('region', { name: 'Conclusion' })
+    const pill = banner.querySelector('.conclusion__pill') as HTMLElement
+    expect(pill).toHaveTextContent(/^Winner$/)
+    expect(pill).toHaveClass('conclusion__pill--good')
+    const item = pill.closest('li') as HTMLElement
+    expect(item.firstElementChild).toBe(pill)
+    expect(item.textContent?.startsWith('Winner ')).toBe(true)
+
+    await user.click(screen.getByRole('tab', { name: 'T002-EXAMPLE' }))
+    const t2 = screen.getByRole('region', { name: 'Conclusion' })
+    const pills = Array.from(t2.querySelectorAll('.conclusion__pill'))
+    expect(pills.map((p) => p.textContent)).toEqual(['Winner', 'Worse'])
+    expect(pills[0]).toHaveClass('conclusion__pill--good')
+    expect(pills[1]).toHaveClass('conclusion__pill--bad')
+    expect(pills[1]).not.toHaveClass('conclusion__pill--good')
+  })
+
+  it('shows the neutral pill for no clear difference and cannot compute', () => {
+    const rows = [
+      makeRow('Control', 'sessions', 1000, 'integer'),
+      makeRow('Control', 'purchases', 100, 'integer'),
+      makeRow('Control', 'revenue', 5000, 'currency_usd'),
+      makeRow('V1', 'sessions', 1000, 'integer'),
+      makeRow('V1', 'purchases', 110, 'integer'),
+      makeRow('V1', 'revenue', 5500, 'currency_usd'),
+      makeRow('V2', 'sessions', 0, 'integer'),
+      makeRow('V2', 'purchases', 0, 'integer'),
+      makeRow('V2', 'revenue', 0, 'currency_usd'),
+    ]
+    render(<Dashboard rows={rows} />)
+    const banner = screen.getByRole('region', { name: 'Conclusion' })
+    const pills = Array.from(banner.querySelectorAll('.conclusion__pill'))
+    expect(pills.map((p) => p.textContent)).toEqual(['No clear difference', 'Cannot compute'])
+    for (const p of pills) expect(p).toHaveClass('conclusion__pill--neutral')
+    // the cannot-compute line has no stats element
+    expect(pills[1].closest('li')?.querySelector('.conclusion__stats')).toBeNull()
+  })
+
+  it('stats are a separate element after the verdict', () => {
+    render(<Dashboard rows={loadSampleRows()} />)
+    const banner = screen.getByRole('region', { name: 'Conclusion' })
+    const text = banner.querySelector('.conclusion__text') as HTMLElement
+    const stats = banner.querySelector('.conclusion__stats') as HTMLElement
+    expect(text).toHaveTextContent(T1_TEXT)
+    expect(text.textContent).not.toContain('z =')
+    expect(stats).toHaveTextContent(/^\(z = 3\.09, p = 0\.002\)$/)
+    expect(text.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(text.contains(stats)).toBe(false)
+    expect(text.parentElement).toBe(stats.parentElement)
+  })
+
+  it('keeps the collapsed bar text unchanged for T001 and T002', async () => {
+    const user = userEvent.setup()
+    render(<Dashboard rows={loadSampleRows()} />)
+    await user.click(screen.getByRole('button', { name: 'Conclusion' }))
+    expect(document.querySelector('.conclusion__summary')).toHaveTextContent(
+      /^1 variant compared with Control\. Winner: V2-FAQ$/,
+    )
+    await user.click(screen.getByRole('tab', { name: 'T002-EXAMPLE' }))
+    expect(document.querySelector('.conclusion__summary')).toHaveTextContent(
+      /^2 variants compared with Control\. Winner: V1-Headline$/,
+    )
   })
 })
 
@@ -329,8 +466,6 @@ describe('Dashboard All toggle', () => {
 })
 
 describe('Dashboard collapsible conclusion', () => {
-  const T1_LINE =
-    'V2-FAQ: +11.0% revenue per visitor; conversion +12.3%, statistically significant (z = 3.09, p = 0.002). Winner: V2-FAQ.'
   const T1_SUMMARY = '1 variant compared with Control. Winner: V2-FAQ'
 
   it('collapses and expands the conclusion, remembers it across tests, markets and remount', async () => {
@@ -344,7 +479,9 @@ describe('Dashboard collapsible conclusion', () => {
     expect(bodyId).toBeTruthy()
     const body = document.getElementById(bodyId ?? '')
     expect(body).not.toBeNull()
-    expect(within(body as HTMLElement).getByText(T1_LINE, { selector: 'li' })).toBeVisible()
+    expect(
+      within(body as HTMLElement).getByText(T1_TEXT, { selector: '.conclusion__text' }),
+    ).toBeVisible()
     expect(screen.queryByText(T1_SUMMARY)).not.toBeInTheDocument()
 
     await user.click(button)
@@ -382,7 +519,7 @@ describe('Dashboard collapsible conclusion', () => {
     await user.keyboard('{Enter}')
     expect(again).toHaveAttribute('aria-expanded', 'true')
     const open = screen.getByRole('region', { name: 'Conclusion' })
-    expect(within(open).getByText(T1_LINE, { selector: 'li' })).toBeVisible()
+    expect(within(open).getByText(T1_TEXT, { selector: '.conclusion__text' })).toBeVisible()
     for (const caveat of CAVEATS) {
       expect(within(open).getByText(caveat, { selector: 'li' })).toBeVisible()
     }
@@ -630,9 +767,9 @@ describe('Dashboard metric row pins and order', () => {
     ])
     render(<Dashboard rows={rows} />)
 
-    expect(rowLabels()).toEqual(['bounce_rate', 'Purchases', 'Sessions'])
-    await layoutDo(user, (box) => {
-      expect(within(box).getByRole('button', { name: 'Pin bounce_rate' })).toHaveAttribute(
+    expect(rowLabels()).toEqual(['Bounce rate', 'Purchases', 'Sessions'])
+    await layoutDo(user, async (box) => {
+      expect(within(box).getByRole('button', { name: 'Pin Bounce rate' })).toHaveAttribute(
         'aria-pressed',
         'true',
       )
@@ -640,6 +777,12 @@ describe('Dashboard metric row pins and order', () => {
         'aria-pressed',
         'false',
       )
+      // the dialog shows the humanised label, while the saved layout keeps the raw name
+      expect(within(box).getByText('Bounce rate')).toBeInTheDocument()
+      await user.click(within(box).getByRole('button', { name: 'Pin Purchases' }))
+      const saved = localStorage.getItem(ROWS_KEY) ?? ''
+      expect(saved).toContain('"bounce_rate"')
+      expect(saved).not.toContain('Bounce rate')
     })
     expect(screen.queryByText('yyy')).not.toBeInTheDocument()
     expect(screen.queryByText('zzz')).not.toBeInTheDocument()
@@ -733,7 +876,7 @@ describe('Dashboard reset view', () => {
     ])
     rerender(<Dashboard key="b" rows={other} />)
 
-    expect(rowLabels()).toEqual(['Purchases', 'Sessions', 'bounce_rate'])
+    expect(rowLabels()).toEqual(['Purchases', 'Sessions', 'Bounce rate'])
     await layoutDo(user, (box) => {
       expect(within(box).getByRole('button', { name: 'Pin Purchases' })).toHaveAttribute(
         'aria-pressed',
@@ -791,7 +934,6 @@ describe('Dashboard reset view', () => {
 describe('Dashboard tooltips and conclusion bar', () => {
   const TIPS = {
     all: 'Select or clear all markets.',
-    bar: 'Collapse or expand the conclusion.',
   }
 
   afterEach(() => vi.useRealTimers())
@@ -833,11 +975,6 @@ describe('Dashboard tooltips and conclusion bar', () => {
         screen.getByRole('button', { name: 'All' }),
         TIPS.all,
       ],
-      [
-        screen.getByRole('button', { name: 'Conclusion' }),
-        screen.getByRole('button', { name: 'Conclusion' }),
-        TIPS.bar,
-      ],
     ]
 
     for (const [focusTarget, described, text] of cases) {
@@ -859,6 +996,26 @@ describe('Dashboard tooltips and conclusion bar', () => {
       act(() => focusTarget.blur())
       expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     }
+  })
+
+  it('the Conclusion bar shows no tooltip on hover or focus', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    render(<Dashboard rows={loadSampleRows()} />)
+    const bar = screen.getByRole('button', { name: 'Conclusion' })
+
+    fireEvent.pointerMove(bar)
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(bar).not.toHaveAttribute('aria-describedby')
+
+    act(() => bar.focus())
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(bar).not.toHaveAttribute('aria-describedby')
   })
 
   it('tooltips keep accessible names and add no tab stop', () => {

@@ -110,13 +110,6 @@ describe('parseCsv', () => {
     })
   })
 
-  it('unknown value_format quotes the original case', () => {
-    expect(parseCsv(`${HEADER}\n# c\n${row('sessions', '5', 'Percent')}\n`)).toEqual({
-      ok: false,
-      error: 'Line 3: unknown value_format "Percent" (expected integer, currency_usd or rate).',
-    })
-  })
-
   it('a file with only blank and comment lines -> empty message', () => {
     expect(parseCsv('# a\n\n# b\n')).toEqual({ ok: false, error: 'The data file is empty.' })
   })
@@ -129,12 +122,40 @@ describe('parseCsv', () => {
     })
   })
 
-  it('unknown value_format -> message with expected list', () => {
-    const text = `# c\n${HEADER}\n${row('sessions', '5', 'percent')}\n`
-    expect(parseCsv(text)).toEqual({
+  it.each(['percent', ' Seconds ', 'CURRENCY_EUR'])(
+    'unknown value_format %j is accepted as number',
+    (format) => {
+      const result = parseCsv(`${HEADER}\n${row('sessions', '5', format)}\n`)
+      expect(result.ok && result.rows[0].value_format).toBe('number')
+    },
+  )
+
+  it.each([
+    ['integer', 'integer'],
+    [' INTEGER ', 'integer'],
+    ['Currency_USD', 'currency_usd'],
+    [' Rate', 'rate'],
+  ])('known value_format %j stays %s', (format, expected) => {
+    const result = parseCsv(`${HEADER}\n${row('sessions', '5', format)}\n`)
+    expect(result.ok && result.rows[0].value_format).toBe(expected)
+  })
+
+  it('empty value_format -> Line N: value_format is empty., after earlier empty columns', () => {
+    expect(parseCsv(`${HEADER}\n# c\n${row('sessions', '5', '  ')}\n`)).toEqual({
       ok: false,
-      error:
-        'Line 3: unknown value_format "percent" (expected integer, currency_usd or rate).',
+      error: 'Line 3: value_format is empty.',
+    })
+    const both = `${HEADER}\nEXAMPLE,T1,Test,Control,US,2026-10-01,2026-10-21,,5,,\n`
+    expect(parseCsv(both)).toEqual({ ok: false, error: 'Line 2: metric is empty.' })
+  })
+
+  it('two different unknown formats on one metric do not conflict, integer vs rate still does', () => {
+    const unknown = `${HEADER}\n${row('m', '5', 'seconds')}\n${row('m', '6', 'minutes').replace('US', 'GB')}\n`
+    expect(parseCsv(unknown).ok).toBe(true)
+    const known = `${HEADER}\n${row('m', '5', 'integer')}\n${row('m', '6', 'rate').replace('US', 'GB')}\n`
+    expect(parseCsv(known)).toEqual({
+      ok: false,
+      error: 'Line 3: metric m has value_format rate here but integer earlier.',
     })
   })
 })

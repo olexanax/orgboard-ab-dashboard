@@ -63,16 +63,16 @@ One row per (test, variant, market, metric). Header columns, all required (the p
 | `period_start`, `period_end` | Test period, kept as text |
 | `metric` | Metric name, such as `sessions` |
 | `value` | Plain decimal or exponent number (`-1.5`, `1e3`). Empty or non-numeric values are rejected, as are thousands separators, hex, `Infinity` and `NaN` |
-| `value_format` | `integer`, `currency_usd` or `rate` (a fraction, so 0.04 means 4%). Anything else is rejected |
+| `value_format` | `integer`, `currency_usd` or `rate` (a fraction, so 0.04 means 4%). Any other text is accepted and the metric is shown as a plain number, summed over markets |
 
-An optional `notes` column is read if present. The delimiter (comma, semicolon or tab) is detected automatically from the header line. A UTF-8 byte-order mark and blank lines are skipped, and so are `#` comment lines anywhere in the file (a `#` line that has as many delimiters as the header is kept as a data row). Headers and cells are trimmed, headers and `value_format` are case-insensitive. Errors name the physical line, for example `Line 5: unknown value_format "x" (expected integer, currency_usd or rate).` Other errors: an empty `test_id`, `variant`, `market_group` or `metric`; a duplicate row for the same test, variant, market and metric; one metric with two `value_format` values within a test; `Could not detect the delimiter: use commas, semicolons or tabs.`
+An optional `notes` column is read if present. The delimiter (comma, semicolon or tab) is detected automatically from the header line. A UTF-8 byte-order mark and blank lines are skipped, and so are `#` comment lines anywhere in the file (a `#` line that has as many delimiters as the header is kept as a data row). Headers and cells are trimmed, headers and `value_format` are case-insensitive. Errors name the physical line, for example `Line 5: value "abc" for metric "revenue" is not a number.` Other errors: an empty `test_id`, `variant`, `market_group`, `metric` or `value_format`; a duplicate row for the same test, variant, market and metric; one metric with two `value_format` values within a test; `Could not detect the delimiter: use commas, semicolons or tabs.`
 
 ### Adding metrics
 
 Add rows with a new `metric` name and the same columns. The metric shows up as a new table row, in file order after the known metrics. Rules, exactly as implemented in `src/core/metrics/metrics.ts`:
 
 - The 11 known metrics (`sessions`, `add_to_cart`, `checkout_started`, `purchases`, `revenue`, `conversion_rate`, `aov`, `revenue_per_visitor`, `upsell_take_rate`, `subscription_rate`, `first_rebill_refund_rate`) have a fixed label, direction (higher is better, lower is better, or neutral) and aggregation.
-- An unknown metric gets a label made from its name (`repeat_purchase_rate` becomes "Repeat purchase rate"), a neutral delta (Up/Down, no good or bad colouring) and an aggregation chosen by `value_format`: `rate` is averaged weighted by purchases, `integer` and `currency_usd` are summed over the selected markets.
+- An unknown metric gets a label made from its name (`repeat_purchase_rate` becomes "Repeat purchase rate"), a neutral delta (Up/Down, no good or bad colouring) and an aggregation chosen by `value_format`: `rate` is averaged weighted by purchases, `integer`, `currency_usd` and any other format (shown as a plain number) are summed over the selected markets.
 - To give a new metric a nicer label, direction or derived formula, add one entry to the `METRICS` registry. That is a code change, so for custom metrics without it the defaults above apply.
 - Limitation: a new rate is always weighted by purchases, even when sessions would be the right weight. The weighting cannot be set from the CSV.
 
@@ -138,7 +138,7 @@ Stack: React 19, TypeScript, Vite, Papa Parse (CSV), dnd-kit (drag and drop), Ra
 
 ## Testing and quality
 
-`npm test` runs 383 tests in 12 files (Vitest, Testing Library, jsdom). They cover CSV parsing and its errors, upload validation, the metric registry, aggregation and deltas, number formatting, the z-test and the verdict wording, saved-layout logic, theme handling, and the UI (dashboard, filters, table, conclusion block, upload, layout dialog, about page). Checks run before delivery: `npm run build` (includes the type check), `npx oxlint --deny-warnings`, and the test suite.
+`npm test` runs 413 tests in 12 files (Vitest, Testing Library, jsdom). They cover CSV parsing and its errors, upload validation, the metric registry, aggregation and deltas, number formatting, the z-test and the verdict wording, saved-layout logic, theme handling, and the UI (dashboard, filters, table, conclusion block, upload, layout dialog, about page). Checks run before delivery: `npm run build` (includes the type check), `npx oxlint --deny-warnings`, and the test suite.
 
 ## How this was built
 

@@ -14,11 +14,11 @@ const REQUIRED_COLUMNS = [
   'value_format',
 ]
 
-const FORMATS: readonly string[] = ['integer', 'currency_usd', 'rate']
+const KNOWN_FORMATS: readonly string[] = ['integer', 'currency_usd', 'rate']
 
 const PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
 
-const NON_EMPTY_COLUMNS = ['test_id', 'variant', 'market_group', 'metric'] as const
+const NON_EMPTY_COLUMNS = ['test_id', 'variant', 'market_group', 'metric', 'value_format'] as const
 
 interface PhysicalLine {
   line: number
@@ -91,14 +91,10 @@ export function parseCsv(input: string): ParseResult {
       if (raw[column] === '') return { ok: false, error: `Line ${line}: ${column} is empty.` }
     }
     if (raw.variant.toLowerCase() === 'control') raw.variant = 'Control'
-    const rawFormat = cells[fields.indexOf('value_format')] ?? ''
-    const format = raw.value_format.toLowerCase()
-    if (!FORMATS.includes(format)) {
-      return {
-        ok: false,
-        error: `Line ${line}: unknown value_format "${rawFormat}" (expected integer, currency_usd or rate).`,
-      }
-    }
+    const lowered = raw.value_format.toLowerCase()
+    const format: ValueFormat = KNOWN_FORMATS.includes(lowered)
+      ? (lowered as ValueFormat)
+      : 'number'
     const value = raw.value
     if (!PLAIN_NUMBER.test(value) || !Number.isFinite(Number(value))) {
       return {
@@ -133,7 +129,7 @@ export function parseCsv(input: string): ParseResult {
       period_end: raw.period_end,
       metric: raw.metric,
       value: Number(value),
-      value_format: format as ValueFormat,
+      value_format: format,
       notes: raw.notes ?? '',
     })
   }

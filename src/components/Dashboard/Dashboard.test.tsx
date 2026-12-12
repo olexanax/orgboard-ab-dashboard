@@ -1902,3 +1902,28 @@ describe('Dashboard paired totals and no-change display', () => {
     expect(real.querySelector('.delta__text')).toHaveTextContent('+0.1%')
   })
 })
+
+describe('Dashboard unknown value_format', () => {
+  it('shows a summed number metric with a thousands separator, no $ or %, and a neutral delta', () => {
+    const sec = (variant: string, market: string, value: number) => ({
+      ...makeRow(variant, 'avg_session_seconds', value, 'number'),
+      market_group: market,
+    })
+    const rows = [
+      sec('Control', 'US', 1234.5),
+      sec('Control', 'GB', 2000),
+      sec('B', 'US', 1500),
+      sec('B', 'GB', 2500),
+    ]
+    render(<Dashboard rows={rows} />)
+    const control = cellsOf('Avg session seconds')[variantIndex('Control')]
+    expect(control.querySelector('.metric-table__value')).toHaveTextContent(/^3,234\.5$/)
+    const b = cellsOf('Avg session seconds')[variantIndex('B')]
+    expect(b.querySelector('.metric-table__value')).toHaveTextContent(/^4,000$/)
+    // (4000 - 3234.5) / 3234.5 = +23.7%
+    expect(b.querySelector('.delta__text')).toHaveTextContent('+23.7%')
+    expect(b.querySelector('.delta__label')).toHaveTextContent('Up')
+    expect(b.querySelector('.delta--neutral')).not.toBeNull()
+    expect(b.textContent).not.toMatch(/[$]|pp/)
+  })
+})

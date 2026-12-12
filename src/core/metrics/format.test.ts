@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { computeDelta } from './calc.ts'
 import { formatDelta, formatValue } from './format.ts'
+import { getMetricConfig } from './metrics.ts'
 import type { Direction } from './metrics.ts'
 import type { ValueFormat } from '@/core/types'
 
@@ -78,5 +79,29 @@ describe('formatDelta', () => {
     }
     out.push(formatValue(NaN, 'rate'), formatValue(Infinity, 'integer'))
     for (const s of out) expect(s).not.toMatch(/NaN|Infinity|undefined/)
+  })
+})
+
+describe('number format', () => {
+  it('formatValue groups thousands, keeps up to 2 decimals, dash for null', () => {
+    expect(formatValue(1234.567, 'number')).toBe('1,234.57')
+    expect(formatValue(5, 'number')).toBe('5')
+    expect(formatValue(-1234.5, 'number')).toBe('-1,234.5')
+    expect(formatValue(0.5, 'number')).toBe('0.5')
+    expect(formatValue(null, 'number')).toBe('—')
+  })
+
+  it('an unknown metric with format number is summed, neutral and humanised', () => {
+    expect(getMetricConfig('avg_session_seconds', 'number')).toEqual({
+      label: 'Avg session seconds',
+      format: 'number',
+      direction: 'neutral',
+      aggregation: 'sum',
+    })
+  })
+
+  it('formatDelta shows the relative change and no pp', () => {
+    expect(text(1000, 1100, 'number', 'neutral')).toBe('+10.0%')
+    expect(text(1000, 900, 'number', 'neutral')).toBe('-10.0%')
   })
 })

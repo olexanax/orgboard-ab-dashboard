@@ -4,6 +4,7 @@ import type { ValueFormat } from '@/core/types'
 const DASH = '—'
 
 const integerFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const numberFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const currencyFmt = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',
@@ -15,6 +16,7 @@ export function formatValue(value: number | null, format: ValueFormat): string {
   if (value === null || !Number.isFinite(value)) return DASH
   if (format === 'integer') return integerFmt.format(value)
   if (format === 'currency_usd') return currencyFmt.format(value)
+  if (format === 'number') return numberFmt.format(value)
   return `${(value * 100).toFixed(2)}%`
 }
 

@@ -1,4 +1,4 @@
-export type ValueFormat = 'integer' | 'currency_usd' | 'rate'
+export type ValueFormat = 'integer' | 'currency_usd' | 'rate' | 'number'
 
 export interface DataRow {
   dataset_label: string

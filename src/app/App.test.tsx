@@ -819,11 +819,11 @@ describe('About page route', () => {
     root.style.colorScheme = ''
   })
 
-  it('puts the Information about me link before the theme toggle in the same container', async () => {
+  it('puts the A note from me link before the theme toggle in the same container', async () => {
     await renderAt('')
     await screen.findByRole('tab', { name: 'T1' })
 
-    const link = screen.getByRole('link', { name: 'Information about me' })
+    const link = screen.getByRole('link', { name: 'A note from me' })
     const toggle = screen.getByRole('button', { name: /Switch to (dark|light) theme/ })
     expect(link).toHaveAttribute('href', '#/about')
     expect(link.parentElement).toBe(toggle.parentElement)
@@ -838,6 +838,7 @@ describe('About page route', () => {
     await act(async () => {})
 
     expect(screen.getByRole('region', { name: 'About the author' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'A note from me' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Information about me' })).toBeNull()
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('OrgBoard A/B Dashboard')
@@ -870,7 +871,7 @@ describe('About page route', () => {
     await renderAt('')
     await screen.findByRole('tab', { name: 'T1' })
 
-    await user.click(screen.getByRole('link', { name: 'Information about me' }))
+    await user.click(screen.getByRole('link', { name: 'A note from me' }))
     expect(window.location.hash).toBe('#/about')
     expect(await screen.findByRole('region', { name: 'About the author' })).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
@@ -909,6 +910,7 @@ describe('About page route', () => {
     for (const gone of ['Claude Code', 'A/B test', 'I would be glad', 'Thank you for your time']) {
       expect(about).not.toHaveTextContent(gone)
     }
+    expect(screen.queryByRole('heading', { name: 'A note from me' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Information about me' })).toBeNull()
   })
 
@@ -937,7 +939,7 @@ describe('About page route', () => {
     )
     expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('link', { name: 'Information about me' }))
+    await user.click(screen.getByRole('link', { name: 'A note from me' }))
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: 'Back to dashboard' }))
 

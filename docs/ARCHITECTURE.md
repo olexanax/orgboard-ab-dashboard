@@ -13,7 +13,7 @@ src/
   components/           one folder per UI component; tests sit next to the component where one exists (currently only Dashboard)
     Dashboard/ MetricTable/ ConclusionBanner/ Filters/
     UploadControl/ EditLayoutDialog/ ThemeToggle/ Tip/
-    AboutPage/          the "Information about me" page, shown instead of the dashboard
+    AboutPage/          the "A note from me" page, shown instead of the dashboard
   core/                 business logic, pure TypeScript, no React
     types.ts            shared data types (DataRow, ParseResult, ValueFormat)
     data/               CSV parsing, fetching the bundled CSV, upload validation

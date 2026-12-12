@@ -109,7 +109,7 @@ function App() {
           <h1>OrgBoard A/B Dashboard</h1>
           <div className="app-header-actions">
             <a className="about-link" href="#/about" onClick={scrollToTop}>
-              Information about me
+              A note from me
             </a>
             <ThemeToggle />
           </div>

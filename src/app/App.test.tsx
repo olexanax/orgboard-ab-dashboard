@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
@@ -171,7 +171,7 @@ describe('App', () => {
       await screen.findByRole('tab', { name: 'T1' })
 
       expect(hint()?.textContent).toBe(HINT_BUNDLED)
-      expect(screen.queryByRole('link')).not.toBeInTheDocument()
+      expect(within(hint() as HTMLElement).queryByRole('link')).not.toBeInTheDocument()
     })
 
     it('is hidden while the sample loads and while a file is uploaded', async () => {
@@ -791,3 +791,179 @@ describe('App theme', () => {
     expect(screen.getByRole('dialog')).toBe(dialog)
   })
 })
+
+describe('About page route', () => {
+  const root = document.documentElement
+  const CV = 'https://drive.google.com/file/d/1lk6r4HzwmxASrRzsbobk74RUr8_Ibim-/view'
+  const SITE = 'https://oleksandr-sylko.vercel.app/'
+
+  function goTo(hash: string) {
+    act(() => {
+      window.location.hash = hash
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+  }
+
+  async function renderAt(hash: string) {
+    window.location.hash = hash
+    stubFetch({ ok: true, status: 200, text: CSV })
+    render(<App />)
+  }
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    window.location.hash = ''
+    root.removeAttribute('data-theme')
+    root.style.colorScheme = ''
+  })
+
+  it('puts the Information about me link before the theme toggle in the same container', async () => {
+    await renderAt('')
+    await screen.findByRole('tab', { name: 'T1' })
+
+    const link = screen.getByRole('link', { name: 'Information about me' })
+    const toggle = screen.getByRole('button', { name: /Switch to (dark|light) theme/ })
+    expect(link).toHaveAttribute('href', '#/about')
+    expect(link.parentElement).toBe(toggle.parentElement)
+    expect(link.parentElement).toHaveClass('app-header-actions')
+    expect(link.parentElement?.parentElement).toHaveClass('app-title-row')
+    expect(link.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows the about page instead of the dashboard when loaded on #/about', async () => {
+    await renderAt('#/about')
+    // Let the sample fetch settle so a wrongly rendered dashboard would have appeared.
+    await act(async () => {})
+
+    expect(screen.getByRole('region', { name: 'About the author' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Information about me' })).toBeNull()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('OrgBoard A/B Dashboard')
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Upload CSV')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Compare test variants by market and metric.'),
+    ).not.toBeInTheDocument()
+    expect(document.querySelector('.sample-hint')).toBeNull()
+    expect(screen.queryByText('Loading data...')).not.toBeInTheDocument()
+  })
+
+  it('hides alerts on the about page', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    await renderAt('')
+    await screen.findByRole('tab', { name: 'T1' })
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File(['hello'], 'data.txt', { type: 'text/plain' }),
+    )
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    goTo('#/about')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('switches to the page on link click and back with Back to dashboard', async () => {
+    const user = userEvent.setup()
+    await renderAt('')
+    await screen.findByRole('tab', { name: 'T1' })
+
+    await user.click(screen.getByRole('link', { name: 'Information about me' }))
+    expect(window.location.hash).toBe('#/about')
+    expect(await screen.findByRole('region', { name: 'About the author' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+
+    const back = screen.getByRole('link', { name: 'Back to dashboard' })
+    expect(back).toHaveAttribute('href', '#/')
+    expect(back.textContent?.trim()).toBe('← Back')
+    expect(back.querySelector('span')).toHaveAttribute('aria-hidden', 'true')
+    expect(back.querySelector('span')).toHaveTextContent('←')
+    await user.click(back)
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'About the author' })).toBeNull()
+  })
+
+  it('shows the dashboard for an unknown hash', async () => {
+    await renderAt('#/nope')
+
+    expect(await screen.findByRole('tab', { name: 'T1' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'About the author' })).toBeNull()
+  })
+
+  it('contains the short letter with one smiling face and no removed text', async () => {
+    await renderAt('#/about')
+
+    const about = screen.getByRole('region', { name: 'About the author' })
+    expect(about.querySelector('p.about__greeting')).toHaveTextContent('Dear OrgBoard team,')
+    expect(about).toHaveTextContent(
+      'Thank you for the opportunity to work on this assessment. I genuinely enjoyed building this dashboard, and I hope you enjoy using it as much as I enjoyed making it.',
+    )
+    expect(about.querySelector('p.about__closing')?.textContent).toBe(
+      'Best regards,Oleksandr Sylko',
+    )
+    const smiles = screen.getAllByRole('img', { name: 'smiling face' })
+    expect(smiles).toHaveLength(1)
+    expect(smiles[0]).toHaveTextContent('🙂')
+    for (const gone of ['Claude Code', 'A/B test', 'I would be glad', 'Thank you for your time']) {
+      expect(about).not.toHaveTextContent(gone)
+    }
+    expect(screen.queryByRole('heading', { name: 'Information about me' })).toBeNull()
+  })
+
+  it('opens the CV and website in a new tab safely', async () => {
+    await renderAt('#/about')
+
+    const cv = screen.getByRole('link', { name: 'Open my CV' })
+    const site = screen.getByRole('link', { name: 'Visit my website' })
+    expect(cv).toHaveAttribute('href', CV)
+    expect(site).toHaveAttribute('href', SITE)
+    for (const a of [cv, site]) {
+      expect(a).toHaveAttribute('target', '_blank')
+      expect((a.getAttribute('rel') ?? '').split(/\s+/)).toEqual(
+        expect.arrayContaining(['noopener', 'noreferrer']),
+      )
+    }
+  })
+
+  it('keeps the uploaded data and file chip across a round trip to the about page', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    await renderAt('')
+    await screen.findByRole('tab', { name: 'T1' })
+    await user.upload(
+      screen.getByLabelText('Upload CSV'),
+      new File([UPLOAD_CSV_ABOUT], 'mine.csv', { type: 'text/csv' }),
+    )
+    expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Information about me' }))
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Back to dashboard' }))
+
+    expect(await screen.findByRole('tab', { name: 'T9' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'T1' })).not.toBeInTheDocument()
+    expect(screen.getByText('mine.csv')).toBeInTheDocument()
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders the about page in dark theme without console errors', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem('ab-dashboard:v1:theme', '{"theme":"dark"}')
+    try {
+      await renderAt('#/about')
+
+      expect(root.dataset.theme).toBe('dark')
+      expect(screen.getByText('Dear OrgBoard team,')).toBeInTheDocument()
+      expect(error).not.toHaveBeenCalled()
+    } finally {
+      localStorage.removeItem('ab-dashboard:v1:theme')
+    }
+  })
+})
+
+const UPLOAD_CSV_ABOUT = [
+  'dataset_label,test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format',
+  'EXAMPLE,T9,Test nine,Control,US,2026-02-01,2026-02-28,bounce_rate,0.4,rate',
+  'EXAMPLE,T9,Test nine,Variant A,US,2026-02-01,2026-02-28,bounce_rate,0.5,rate',
+].join('\n')

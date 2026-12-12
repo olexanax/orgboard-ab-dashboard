@@ -1,8 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Dashboard, ThemeToggle, Tip, UploadControl } from '@/components'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { AboutPage, Dashboard, ThemeToggle, Tip, UploadControl } from '@/components'
 import { loadData, readUpload, rejectionMessage } from '@/core/data'
 import type { DataRow } from '@/core/types'
 import './App.css'
+
+function subscribeHash(onChange: () => void) {
+  window.addEventListener('hashchange', onChange)
+  return () => window.removeEventListener('hashchange', onChange)
+}
+
+function getHash() {
+  return window.location.hash
+}
+
+function scrollToTop() {
+  window.scrollTo?.(0, 0)
+}
 
 function App() {
   const [rows, setRows] = useState<DataRow[] | null>(null)
@@ -14,6 +27,8 @@ function App() {
   const sampleToken = useRef(0)
   const readToken = useRef(0)
   const uploadInputRef = useRef<HTMLInputElement>(null)
+  const hash = useSyncExternalStore(subscribeHash, getHash, () => '')
+  const showAbout = hash === '#/about'
 
   const startSampleLoad = useCallback(() => {
     const token = ++sampleToken.current
@@ -92,67 +107,80 @@ function App() {
       <header className="app-header">
         <div className="app-title-row">
           <h1>OrgBoard A/B Dashboard</h1>
-          <ThemeToggle />
+          <div className="app-header-actions">
+            <a className="about-link" href="#/about" onClick={scrollToTop}>
+              Information about me
+            </a>
+            <ThemeToggle />
+          </div>
         </div>
-        <p className="app-subtitle">Compare test variants by market and metric.</p>
-        <div className="app-tools">
-          <UploadControl onFiles={handleFiles} inputRef={uploadInputRef} />
-          {fileName !== null && (
-            <span className="file-chip" title={fileName}>
-              <span className="file-chip__name">{fileName}</span>
-              <Tip text="Remove the uploaded file and go back to the example data.">
-                <button
-                  type="button"
-                  className="file-chip__close"
-                  aria-label="Remove uploaded file and return to sample data"
-                  onClick={handleRemove}
-                >
-                  <span aria-hidden="true">×</span>
-                </button>
-              </Tip>
-            </span>
-          )}
-        </div>
-        {sampleHint !== null && (
-          <p className="sample-hint">
-            Until you upload your own file, the dashboard shows{' '}
-            {sampleHint === 'example' ? (
-              <Tip text="Open the source file in a new tab.">
-                <a
-                  className="sample-hint__link"
-                  href="https://drive.google.com/file/d/1UdHrMXWLSRPs6YE9f7pdg8ISymGvMR9u/view"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  example data
-                </a>
-              </Tip>
-            ) : (
-              'the bundled sample data'
-            )}
-            .
-          </p>
-        )}
       </header>
-      {message !== null && (
-        <p role="alert" className="alert">
-          <span className="alert__text">{message}</span>
-          <button
-            type="button"
-            className="alert__dismiss"
-            aria-label="Dismiss message"
-            onClick={dismiss}
-          >
-            <span aria-hidden="true">×</span>
-          </button>
-        </p>
+      {showAbout ? (
+        <AboutPage />
+      ) : (
+        <>
+          <div className="app-intro">
+            <p className="app-subtitle">Compare test variants by market and metric.</p>
+            <div className="app-tools">
+              <UploadControl onFiles={handleFiles} inputRef={uploadInputRef} />
+              {fileName !== null && (
+                <span className="file-chip" title={fileName}>
+                  <span className="file-chip__name">{fileName}</span>
+                  <Tip text="Remove the uploaded file and go back to the example data.">
+                    <button
+                      type="button"
+                      className="file-chip__close"
+                      aria-label="Remove uploaded file and return to sample data"
+                      onClick={handleRemove}
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  </Tip>
+                </span>
+              )}
+            </div>
+            {sampleHint !== null && (
+              <p className="sample-hint">
+                Until you upload your own file, the dashboard shows{' '}
+                {sampleHint === 'example' ? (
+                  <Tip text="Open the source file in a new tab.">
+                    <a
+                      className="sample-hint__link"
+                      href="https://drive.google.com/file/d/1UdHrMXWLSRPs6YE9f7pdg8ISymGvMR9u/view"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      example data
+                    </a>
+                  </Tip>
+                ) : (
+                  'the bundled sample data'
+                )}
+                .
+              </p>
+            )}
+          </div>
+          {message !== null && (
+            <p role="alert" className="alert">
+              <span className="alert__text">{message}</span>
+              <button
+                type="button"
+                className="alert__dismiss"
+                aria-label="Dismiss message"
+                onClick={dismiss}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </p>
+          )}
+          {reading ? (
+            <p className="status">Reading file...</p>
+          ) : sampleLoading ? (
+            <p className="status">Loading data...</p>
+          ) : null}
+          {rows !== null && <Dashboard key={version} rows={rows} />}
+        </>
       )}
-      {reading ? (
-        <p className="status">Reading file...</p>
-      ) : sampleLoading ? (
-        <p className="status">Loading data...</p>
-      ) : null}
-      {rows !== null && <Dashboard key={version} rows={rows} />}
     </main>
   )
 }

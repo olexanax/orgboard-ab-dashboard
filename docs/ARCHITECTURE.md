@@ -8,11 +8,12 @@ metric deltas with a significance conclusion. No backend.
 ```
 src/
   main.tsx              entry: global styles + <App />
-  app/                  App shell (data loading, upload, layout of the page)
+  app/                  App shell (data loading, upload, layout of the page); hash route `#/about` (useSyncExternalStore on hashchange) swaps the dashboard for AboutPage
   styles/               global CSS tokens (light + dark themes)
   components/           one folder per UI component; tests sit next to the component where one exists (currently only Dashboard)
     Dashboard/ MetricTable/ ConclusionBanner/ Filters/
     UploadControl/ EditLayoutDialog/ ThemeToggle/ Tip/
+    AboutPage/          the "Information about me" page, shown instead of the dashboard
   core/                 business logic, pure TypeScript, no React
     types.ts            shared data types (DataRow, ParseResult, ValueFormat)
     data/               CSV parsing, fetching the bundled CSV, upload validation

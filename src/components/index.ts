@@ -1,3 +1,4 @@
+export * from './AboutPage'
 export * from './ConclusionBanner'
 export * from './Dashboard'
 export * from './EditLayoutDialog'

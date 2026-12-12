@@ -6,3 +6,6 @@ dist/
 BRIEF.md
 private/
 CLAUDE.local.md
+
+# browser automation output
+.playwright-mcp/

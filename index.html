@@ -4,6 +4,30 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      try {
+        var theme = null
+        try {
+          var raw = JSON.parse(localStorage.getItem('ab-dashboard:v1:theme'))
+          if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+            if (raw.theme === 'light' || raw.theme === 'dark') theme = raw.theme
+          }
+        } catch (e) {}
+        if (theme === null) {
+          theme = 'light'
+          try {
+            if (
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches
+            ) {
+              theme = 'dark'
+            }
+          } catch (e) {}
+        }
+        document.documentElement.setAttribute('data-theme', theme)
+        document.documentElement.style.colorScheme = theme
+      } catch (e) {}
+    </script>
     <title>A/B Test Dashboard</title>
   </head>
   <body>

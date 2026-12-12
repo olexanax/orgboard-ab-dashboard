@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dashboard } from './components/Dashboard.tsx'
+import { ThemeToggle } from './components/ThemeToggle.tsx'
 import { Tip } from './components/Tip.tsx'
 import { UploadControl } from './components/UploadControl.tsx'
 import { loadData } from './lib/load.ts'
@@ -100,6 +101,7 @@ function App() {
               </Tip>
             </span>
           )}
+          <ThemeToggle />
         </div>
         {sampleHint !== null && (
           <p className="sample-hint">

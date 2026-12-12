@@ -443,3 +443,201 @@ describe('App', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
+
+describe('App theme', () => {
+  const KEY = 'ab-dashboard:v1:theme'
+  const TO_DARK = 'Switch to dark theme'
+  const TO_LIGHT = 'Switch to light theme'
+  const root = document.documentElement
+
+  // matchMedia is a browser API jsdom lacks, so it is stubbed to control the system preference.
+  function stubMedia(dark: boolean) {
+    const listeners = new Set<() => void>()
+    const mql = {
+      matches: dark,
+      addEventListener: vi.fn((_type: string, fn: () => void) => listeners.add(fn)),
+      removeEventListener: vi.fn((_type: string, fn: () => void) => listeners.delete(fn)),
+    }
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => mql),
+    )
+    return {
+      mql,
+      listeners,
+      setDark(next: boolean) {
+        mql.matches = next
+        act(() => listeners.forEach((fn) => fn()))
+      },
+    }
+  }
+
+  async function renderApp() {
+    stubFetch({ ok: true, status: 200, text: CSV })
+    render(<App />)
+    await screen.findByRole('tab', { name: 'T1' })
+  }
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    root.removeAttribute('data-theme')
+    root.style.colorScheme = ''
+  })
+
+  it('names the toggle for the current theme, shows its tooltip on focus and switches on click', async () => {
+    stubMedia(false)
+    await renderApp()
+
+    const toggle = screen.getByRole('button', { name: TO_DARK })
+    expect(root.dataset.theme).toBe('light')
+    expect(toggle.querySelector('span')).toHaveAttribute('aria-hidden', 'true')
+    act(() => toggle.focus())
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(TO_DARK)
+
+    fireEvent.click(toggle)
+    expect(root.dataset.theme).toBe('dark')
+    expect(root.style.colorScheme).toBe('dark')
+    expect(screen.getByRole('button', { name: TO_LIGHT })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: TO_DARK })).not.toBeInTheDocument()
+    expect(localStorage.getItem(KEY)).toBe('{"theme":"dark"}')
+
+    fireEvent.click(screen.getByRole('button', { name: TO_LIGHT }))
+    expect(root.dataset.theme).toBe('light')
+    expect(root.style.colorScheme).toBe('light')
+    expect(localStorage.getItem(KEY)).toBe('{"theme":"light"}')
+  })
+
+  it('defaults to the system preference when nothing is saved', async () => {
+    stubMedia(true)
+    await renderApp()
+
+    expect(root.dataset.theme).toBe('dark')
+    expect(root.style.colorScheme).toBe('dark')
+    expect(screen.getByRole('button', { name: TO_LIGHT })).toBeInTheDocument()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('lets a saved choice override the system preference', async () => {
+    stubMedia(true)
+    localStorage.setItem(KEY, '{"theme":"light"}')
+    await renderApp()
+
+    expect(root.dataset.theme).toBe('light')
+    expect(screen.getByRole('button', { name: TO_DARK })).toBeInTheDocument()
+  })
+
+  it('follows system changes while nothing is saved but not after a choice is saved', async () => {
+    const media = stubMedia(false)
+    await renderApp()
+    expect(root.dataset.theme).toBe('light')
+
+    media.setDark(true)
+    expect(root.dataset.theme).toBe('dark')
+    expect(screen.getByRole('button', { name: TO_LIGHT })).toBeInTheDocument()
+    expect(localStorage.getItem(KEY)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: TO_LIGHT }))
+    expect(root.dataset.theme).toBe('light')
+    media.setDark(false)
+    media.setDark(true)
+    expect(root.dataset.theme).toBe('light')
+    expect(screen.getByRole('button', { name: TO_DARK })).toBeInTheDocument()
+  })
+
+  it('ignores a garbage stored value and uses the system default', async () => {
+    stubMedia(true)
+    localStorage.setItem(KEY, '{"theme":"purple"}')
+    await renderApp()
+    expect(root.dataset.theme).toBe('dark')
+
+    cleanup()
+    localStorage.setItem(KEY, 'not json{')
+    await renderApp()
+    expect(root.dataset.theme).toBe('dark')
+    expect(screen.getByRole('button', { name: TO_LIGHT })).toBeInTheDocument()
+  })
+
+  it('still toggles when localStorage throws', async () => {
+    stubMedia(false)
+    await renderApp()
+    // Storage is a browser boundary, so its write is made to fail.
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+
+    // A throw in the click handler surfaces as a window error event, so it is collected here.
+    const errors: unknown[] = []
+    const onError = (event: ErrorEvent) => {
+      event.preventDefault()
+      errors.push(event.error)
+    }
+    window.addEventListener('error', onError)
+    fireEvent.click(screen.getByRole('button', { name: TO_DARK }))
+    window.removeEventListener('error', onError)
+
+    expect(errors).toEqual([])
+    expect(root.dataset.theme).toBe('dark')
+    expect(screen.getByRole('button', { name: TO_LIGHT })).toBeInTheDocument()
+  })
+
+  it('works without matchMedia and starts light', async () => {
+    // This jsdom may ship its own matchMedia, so its absence is made explicit.
+    vi.stubGlobal('matchMedia', undefined)
+    expect(typeof window.matchMedia).toBe('undefined')
+    await renderApp()
+
+    expect(root.dataset.theme).toBe('light')
+    expect(root.style.colorScheme).toBe('light')
+    fireEvent.click(screen.getByRole('button', { name: TO_DARK }))
+    expect(root.dataset.theme).toBe('dark')
+  })
+
+  it('removes the system listener on unmount', async () => {
+    const media = stubMedia(false)
+    await renderApp()
+    expect(media.listeners.size).toBe(1)
+
+    cleanup()
+    expect(media.listeners.size).toBe(0)
+  })
+
+  it('puts the theme on the html element so body-level portals inherit it', async () => {
+    stubMedia(true)
+    await renderApp()
+    const toggle = screen.getByRole('button', { name: TO_LIGHT })
+    act(() => toggle.focus())
+    const tip = await screen.findByRole('tooltip')
+
+    expect(root.dataset.theme).toBe('dark')
+    expect(document.body.dataset.theme).toBeUndefined()
+    expect(tip.closest('html')).toBe(root)
+    expect(document.body).toContainElement(tip)
+  })
+
+  it('system switch while the Edit layout dialog is open updates data-theme and keeps the dialog open', async () => {
+    const media = stubMedia(false)
+    await renderApp()
+    expect(root.dataset.theme).toBe('light')
+
+    // fireEvent, not userEvent: the open modal sets pointer-events: none on the body.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+    const dialog = screen.getByRole('dialog')
+    const inner = dialog.querySelector<HTMLElement>('button')
+    if (!inner) throw new Error('no button in dialog')
+    act(() => inner.focus())
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+
+    media.setDark(true)
+    expect(root.dataset.theme).toBe('dark')
+    expect(root.style.colorScheme).toBe('dark')
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+    expect(localStorage.getItem(KEY)).toBeNull()
+
+    media.setDark(false)
+    expect(root.dataset.theme).toBe('light')
+    expect(screen.getByRole('dialog')).toBe(dialog)
+  })
+})

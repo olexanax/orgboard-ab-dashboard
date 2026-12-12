@@ -5,12 +5,84 @@
   --border: #e5e7eb;
   --accent: #2563eb;
   --danger: #b91c1c;
+  --surface: #fff;
+  --table-head: #f9fafb;
+  --text-soft: #4b5563;
+  --text-strong: #374151;
+  --text-heading: #111827;
+  --text-slate: #475569;
+  --text-slate-strong: #1e293b;
+  --border-subtle: #f3f4f6;
+  --border-control: #d1d5db;
+  --border-input: #cbd5e1;
+  --border-strong: #94a3b8;
+  --border-slate: #e2e8f0;
+  --accent-hover: #1d4ed8;
+  --focus: #1d4ed8;
+  --accent-deep: #1e3a8a;
+  --accent-border: #bfdbfe;
+  --accent-fill: #2563eb;
+  --accent-fill-hover: #1d4ed8;
+  --on-accent: #fff;
+  --accent-strong: #1e40af;
+  --accent-strong-border: #1e40af;
+  --accent-tint: #eff6ff;
+  --accent-tint-strong: #dbeafe;
+  --good: #15803d;
+  --danger-bg: #fef2f2;
+  --warning: #b45309;
+  --warning-bg: #fffbeb;
+  --tip-bg: #1f2937;
+  --tip-text: #fff;
+  --overlay: rgb(15 23 42 / 0.45);
+  --shadow: rgb(15 23 42 / 0.25);
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
   font: 16px/1.5 var(--sans);
   color-scheme: light;
   color: var(--text);
   background: var(--bg);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --text: #e5e7eb;
+  --text-muted: #9ca3af;
+  --bg: #111827;
+  --border: #374151;
+  --accent: #60a5fa;
+  --danger: #f87171;
+  --surface: #1f2937;
+  --table-head: #273244;
+  --text-soft: #d1d5db;
+  --text-strong: #e5e7eb;
+  --text-heading: #f9fafb;
+  --text-slate: #cbd5e1;
+  --text-slate-strong: #f1f5f9;
+  --border-subtle: #2d3748;
+  --border-control: #8b95a5;
+  --border-input: #8b95a5;
+  --border-strong: #94a3b8;
+  --border-slate: #374151;
+  --accent-hover: #93c5fd;
+  --focus: #93c5fd;
+  --accent-deep: #bfdbfe;
+  --accent-border: #1e40af;
+  --accent-fill: #2563eb;
+  --accent-fill-hover: #1d4ed8;
+  --on-accent: #ffffff;
+  --accent-strong: #1e40af;
+  --accent-strong-border: #60a5fa;
+  --accent-tint: #172554;
+  --accent-tint-strong: #1e3a8a;
+  --good: #4ade80;
+  --danger-bg: #3b1518;
+  --warning: #fbbf24;
+  --warning-bg: #2d2410;
+  --tip-bg: #374151;
+  --tip-text: #f9fafb;
+  --overlay: rgb(0 0 0 / 0.6);
+  --shadow: rgb(0 0 0 / 0.5);
 }
 
 body {

@@ -1,0 +1,12 @@
+# TEST FILE: unknown value_format values (seconds, decimal) are accepted and shown as plain numbers.
+dataset_label,test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format,notes
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,Control,US,2026-11-01,2026-11-14,sessions,1200,integer,
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,Control,US,2026-11-01,2026-11-14,purchases,60,integer,
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,Control,US,2026-11-01,2026-11-14,revenue,3000.00,currency_usd,
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,Control,US,2026-11-01,2026-11-14,avg_session_seconds,215.5,seconds,this format is not known to the app
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,Control,US,2026-11-01,2026-11-14,nps_score,41.2,decimal,this format is not known to the app
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,B,US,2026-11-01,2026-11-14,sessions,1200,integer,
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,B,US,2026-11-01,2026-11-14,purchases,66,integer,
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,B,US,2026-11-01,2026-11-14,revenue,3300.00,currency_usd,
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,B,US,2026-11-01,2026-11-14,avg_session_seconds,228.0,seconds,this format is not known to the app
+UNKNOWN FORMATS,T-FMT,Unknown formats demo,B,US,2026-11-01,2026-11-14,nps_score,44.8,decimal,this format is not known to the app
